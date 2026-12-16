@@ -1,7 +1,7 @@
-using SL.Domain.Common.Constants;
+using SL.Domain.Entities;
+using SL.Domain.Enums;
 using SL.Domain.VModels.Post;
 using SL.Domain.VModels.User;
-using SL.Infrastructures.EntityFramework.Entities;
 
 namespace SL.Services.Mappings
 {
@@ -46,11 +46,11 @@ namespace SL.Services.Mappings
 
         public static PostDetailVModel EntityToDetailVModel(
             Post post,
+            AppUser? author,
             string? currentUserId,
             ReactionType? userReaction = null,
             List<ReactionType>? topReactions = null)
         {
-            var author = post.User;
             bool isSelf = !string.IsNullOrEmpty(currentUserId) && currentUserId == post.UserId;
 
             decimal? displayAmount = post.Amount;
@@ -96,6 +96,7 @@ namespace SL.Services.Mappings
                 Currency = post.Currency,
                 FoodName = post.FoodName,
                 ExpenseCategoryId = post.ExpenseCategoryId,
+                ExpenseCategoryName = post.ExpenseCategory?.Name,
                 ShowAmountToFriends = post.ShowAmountToFriends,
                 GroupId = post.GroupId,
                 LikeCount = post.LikeCount,

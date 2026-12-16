@@ -1,43 +1,50 @@
-using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Entities;
+using SL.Domain.Enums;
+using SL.Domain.Interfaces.Repositories;
+using SL.Domain.Interfaces.Services;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Post;
-using SL.Domain.VModels.User;
-using SL.Infrastructures.EntityFramework;
-using SL.Infrastructures.EntityFramework.Entities;
-using SL.Services.Helpers;
 using SL.Services.Mappings;
-using System.Text.RegularExpressions;
 
 namespace SL.Services.Services
 {
-    public class PostService : Globals, IPostService
+    public class PostService : IPostService
     {
-        private readonly SnapLifeContext _context;
-        private readonly IConfiguration _configuration;
+        private readonly IPostRepository _postRepository;
+        private readonly IFileRepository _fileRepository;
+        private readonly IRelationshipRepository _relationshipRepository;
+        private readonly IIdentityService _identityService;
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly ICurrentUserService _currentUser;
 
         public PostService(
-            SnapLifeContext context,
-            IHttpContextAccessor contextAccessor,
-            IConfiguration configuration) : base(contextAccessor)
+            IPostRepository postRepository,
+            IFileRepository fileRepository,
+            IRelationshipRepository relationshipRepository,
+            IIdentityService identityService,
+            IUnitOfWork unitOfWork,
+            ICurrentUserService currentUser)
         {
-            _context = context;
-            _configuration = configuration;
+            _postRepository = postRepository;
+            _fileRepository = fileRepository;
+            _relationshipRepository = relationshipRepository;
+            _identityService = identityService;
+            _unitOfWork = unitOfWork;
+            _currentUser = currentUser;
         }
 
         public async Task<ResponseResult> CreatePostAsync(PostCreateRequest request)
         {
-            var currentUserId = GlobalUserId;
+            var currentUserId = _currentUser.UserId;
             if (string.IsNullOrEmpty(currentUserId))
             {
                 return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated);
             }
 
-            var currentUser = await _context.Users.FindAsync(currentUserId);
+            var currentUser = await _identityService.FindByIdAsync(currentUserId);
             if (currentUser == null || currentUser.IsActive != true)
             {
                 return new ErrorResponseResult("User account not found or inactive.");
@@ -45,55 +52,63 @@ namespace SL.Services.Services
 
             var post = PostMappings.CreateRequestToEntity(request, currentUserId);
 
-            _context.Posts.Add(post);
-            await _context.SaveChangesAsync();
-
-            // 1. Gắn ảnh/video đính kèm từ MediaFiles
-            if (request.MediaFileIds != null && request.MediaFileIds.Count > 0)
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                var files = await _context.SysFiles
-                    .Where(f => request.MediaFileIds.Contains(f.Id) && f.IsActive == true)
-                    .ToListAsync();
+                await _postRepository.AddAsync(post);
+                await _unitOfWork.SaveChangesAsync();
 
-                int order = 0;
-                foreach (var fileId in request.MediaFileIds)
+                // 1. Gắn ảnh/video đính kèm từ MediaFiles
+                if (request.MediaFileIds != null && request.MediaFileIds.Count > 0)
                 {
-                    var file = files.FirstOrDefault(f => f.Id == fileId);
-                    if (file != null)
+                    var files = await _fileRepository.GetActiveByIdsAsync(request.MediaFileIds);
+                    var postMedias = new List<PostMedia>();
+                    int order = 0;
+
+                    foreach (var fileId in request.MediaFileIds)
                     {
-                        var postMedia = new PostMedia
+                        var file = files.FirstOrDefault(f => f.Id == fileId);
+                        if (file != null)
                         {
-                            PostId = post.Id,
-                            FileId = file.Id,
-                            DisplayOrder = order++,
-                            MediaType = file.FileType,
-                            CreatedDate = DateTime.UtcNow,
-                            CreatedBy = currentUserId,
-                            IsActive = true
-                        };
-                        _context.PostMedias.Add(postMedia);
+                            postMedias.Add(new PostMedia
+                            {
+                                PostId = post.Id,
+                                FileId = file.Id,
+                                DisplayOrder = order++,
+                                MediaType = file.FileType,
+                                CreatedDate = DateTime.UtcNow,
+                                CreatedBy = currentUserId,
+                                IsActive = true
+                            });
+                        }
+                    }
+
+                    if (postMedias.Count > 0)
+                    {
+                        await _postRepository.AddPostMediasAsync(postMedias);
                     }
                 }
-            }
 
-            // 2. Trích xuất Hashtags tự động từ nội dung (Regex #\w+)
-            await ProcessHashtagsAsync(post.Id, request.Content);
+                // 2. Trích xuất Hashtags tự động từ nội dung (Regex #\w+)
+                await ProcessHashtagsAsync(post.Id, request.Content);
 
-            // 3. Tăng tổng số bài viết của User
-            currentUser.PostsCount++;
+                // 3. Tăng tổng số bài viết của User
+                await _identityService.IncrementPostsCountAsync(currentUserId, 1);
 
-            await _context.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
+            });
 
             return new SuccessResponseResult(new { PostId = post.Id }, "Snap created successfully.");
         }
 
         public async Task<ResponseResult> UpdatePostAsync(long postId, PostUpdateRequest request)
         {
-            var currentUserId = GlobalUserId;
-            var post = await _context.Posts
-                .Include(p => p.PostHashtags)
-                .FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated);
+            }
 
+            var post = await _postRepository.GetActiveByIdAsync(postId, includeHashtags: true);
             if (post == null)
             {
                 return new ErrorResponseResult("Snap not found.");
@@ -122,20 +137,24 @@ namespace SL.Services.Services
 
             if (oldContent != request.Content)
             {
-                _context.PostHashtags.RemoveRange(post.PostHashtags);
+                _postRepository.RemovePostHashtags(post.PostHashtags);
                 await ProcessHashtagsAsync(post.Id, request.Content);
             }
 
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             return new SuccessResponseResult("Snap updated successfully.");
         }
 
         public async Task<ResponseResult> DeletePostAsync(long postId)
         {
-            var currentUserId = GlobalUserId;
-            var post = await _context.Posts.FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated);
+            }
 
+            var post = await _postRepository.GetActiveByIdAsync(postId);
             if (post == null)
             {
                 return new ErrorResponseResult("Snap not found.");
@@ -150,22 +169,21 @@ namespace SL.Services.Services
             post.UpdatedDate = DateTime.UtcNow;
             post.UpdatedBy = currentUserId;
 
-            var user = await _context.Users.FindAsync(currentUserId);
-            if (user != null && user.PostsCount > 0)
-            {
-                user.PostsCount--;
-            }
-
-            await _context.SaveChangesAsync();
+            await _identityService.IncrementPostsCountAsync(currentUserId, -1);
+            await _unitOfWork.SaveChangesAsync();
 
             return new SuccessResponseResult("Snap deleted successfully.");
         }
 
         public async Task<ResponseResult> TogglePinPostAsync(long postId)
         {
-            var currentUserId = GlobalUserId;
-            var post = await _context.Posts.FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated);
+            }
 
+            var post = await _postRepository.GetActiveByIdAsync(postId);
             if (post == null)
             {
                 return new ErrorResponseResult("Snap not found.");
@@ -180,44 +198,31 @@ namespace SL.Services.Services
             post.UpdatedDate = DateTime.UtcNow;
             post.UpdatedBy = currentUserId;
 
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             return new SuccessResponseResult(new { IsPinned = post.IsPinned }, post.IsPinned ? "Snap pinned." : "Snap unpinned.");
         }
 
         public async Task<PostDetailVModel?> GetPostByIdAsync(long postId)
         {
-            var currentUserId = GlobalUserId;
+            var currentUserId = _currentUser.UserId;
 
-            var post = await _context.Posts
-                .Include(p => p.User)
-                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
-                    .ThenInclude(pm => pm.File)
-                .Include(p => p.PostHashtags)
-                    .ThenInclude(ph => ph.Hashtag)
-                .FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
-
+            var post = await _postRepository.GetActiveByIdWithDetailsAsync(postId);
             if (post == null) return null;
 
-            // Kiểm tra phân quyền truy cập
             if (!string.IsNullOrEmpty(currentUserId) && currentUserId != post.UserId)
             {
-                // Kiểm tra có bị block không
-                if (await RelationshipHelper.IsBlockedAsync(_context, currentUserId, post.UserId))
+                if (await _relationshipRepository.IsBlockedAsync(currentUserId, post.UserId))
                 {
                     return null;
                 }
 
-                // Nếu là bài viết riêng tư
                 if (post.Privacy == PrivacyLevel.Private) return null;
 
-                // Nếu là bài viết chỉ bạn bè
-                if (post.Privacy == PrivacyLevel.Friends)
+                if (post.Privacy == PrivacyLevel.Friends &&
+                    !await _relationshipRepository.IsFriendAsync(currentUserId, post.UserId))
                 {
-                    if (!await RelationshipHelper.IsFriendAsync(_context, currentUserId, post.UserId))
-                    {
-                        return null;
-                    }
+                    return null;
                 }
             }
             else if (string.IsNullOrEmpty(currentUserId) && post.Privacy != PrivacyLevel.Public)
@@ -225,51 +230,26 @@ namespace SL.Services.Services
                 return null;
             }
 
-            return await MapToDetailVModelAsync(post, currentUserId);
+            var mapped = await MapPostsToDetailVModelsAsync(new List<Post> { post }, currentUserId);
+            return mapped.FirstOrDefault();
         }
 
         public async Task<PaginationModel<PostDetailVModel>> GetFriendsFeedAsync(PostFilterVModel filter)
         {
-            var currentUserId = GlobalUserId;
+            var currentUserId = _currentUser.UserId;
             if (string.IsNullOrEmpty(currentUserId))
             {
                 return new PaginationModel<PostDetailVModel> { TotalRecords = 0, Records = new List<PostDetailVModel>() };
             }
 
-            // 1. Lấy danh sách bạn bè thân thiết (IsFriend == true)
-            var friendIds = await RelationshipHelper.GetFriendIdsAsync(_context, currentUserId);
-
-            // Đưa chính mình vào danh sách để thấy bài của bản thân trên feed
+            var friendIds = await _relationshipRepository.GetFriendIdsAsync(currentUserId);
             var feedAuthorIds = new HashSet<string>(friendIds) { currentUserId };
+            var blockedUserIds = await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId);
 
-            // 2. Lấy danh sách ID những người bị chặn (để loại trừ 2 chiều)
-            var blockedUserIds = await RelationshipHelper.GetBlockedUserIdsAsync(_context, currentUserId);
+            var (totalRecords, posts) = await _postRepository.GetFriendsFeedAsync(
+                currentUserId, feedAuthorIds, blockedUserIds, filter);
 
-            // 3. Query bài viết theo BuildQueryable kết hợp bạn bè và phân quyền
-            var query = _context.Posts
-                .Where(BuildQueryable(filter))
-                .Where(p => !blockedUserIds.Contains(p.UserId) && feedAuthorIds.Contains(p.UserId))
-                .Where(p => p.UserId == currentUserId || p.Privacy == PrivacyLevel.Friends || p.Privacy == PrivacyLevel.Public)
-                .Include(p => p.User)
-                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
-                    .ThenInclude(pm => pm.File)
-                .Include(p => p.PostHashtags)
-                    .ThenInclude(ph => ph.Hashtag);
-
-            var totalRecords = await query.CountAsync();
-
-            var posts = await query
-                .OrderByDescending(p => p.IsPinned)
-                .ThenByDescending(p => p.CreatedDate)
-                .Skip((filter.PageNumber - 1) * filter.PageSize)
-                .Take(filter.PageSize)
-                .ToListAsync();
-
-            var records = new List<PostDetailVModel>();
-            foreach (var post in posts)
-            {
-                records.Add(await MapToDetailVModelAsync(post, currentUserId));
-            }
+            var records = await MapPostsToDetailVModelsAsync(posts, currentUserId);
 
             return new PaginationModel<PostDetailVModel>
             {
@@ -280,61 +260,22 @@ namespace SL.Services.Services
 
         public async Task<PaginationModel<PostDetailVModel>> GetUserPostsAsync(string targetUserId, PostFilterVModel filter)
         {
-            var currentUserId = GlobalUserId;
+            var currentUserId = _currentUser.UserId;
 
-            // Kiểm tra bị chặn
             if (!string.IsNullOrEmpty(currentUserId) && currentUserId != targetUserId)
             {
-                if (await RelationshipHelper.IsBlockedAsync(_context, currentUserId, targetUserId))
+                if (await _relationshipRepository.IsBlockedAsync(currentUserId, targetUserId))
                 {
                     return new PaginationModel<PostDetailVModel> { TotalRecords = 0, Records = new List<PostDetailVModel>() };
                 }
             }
 
             bool isSelf = currentUserId == targetUserId;
-            bool isFriend = false;
+            bool isFriend = !string.IsNullOrEmpty(currentUserId) && !isSelf
+                && await _relationshipRepository.IsFriendAsync(currentUserId, targetUserId);
 
-            if (!string.IsNullOrEmpty(currentUserId) && !isSelf)
-            {
-                isFriend = await RelationshipHelper.IsFriendAsync(_context, currentUserId, targetUserId);
-            }
-
-            IQueryable<Post> query = _context.Posts
-                .Where(BuildQueryable(filter))
-                .Where(p => p.UserId == targetUserId);
-
-            // Lọc quyền riêng tư
-            if (!isSelf)
-            {
-                if (isFriend)
-                {
-                    query = query.Where(p => p.Privacy == PrivacyLevel.Friends || p.Privacy == PrivacyLevel.Public);
-                }
-                else
-                {
-                    query = query.Where(p => p.Privacy == PrivacyLevel.Public);
-                }
-            }
-
-            var totalRecords = await query.CountAsync();
-
-            var posts = await query
-                .Include(p => p.User)
-                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
-                    .ThenInclude(pm => pm.File)
-                .Include(p => p.PostHashtags)
-                    .ThenInclude(ph => ph.Hashtag)
-                .OrderByDescending(p => p.IsPinned)
-                .ThenByDescending(p => p.CreatedDate)
-                .Skip((filter.PageNumber - 1) * filter.PageSize)
-                .Take(filter.PageSize)
-                .ToListAsync();
-
-            var records = new List<PostDetailVModel>();
-            foreach (var post in posts)
-            {
-                records.Add(await MapToDetailVModelAsync(post, currentUserId));
-            }
+            var (totalRecords, posts) = await _postRepository.GetUserPostsAsync(targetUserId, isSelf, isFriend, filter);
+            var records = await MapPostsToDetailVModelsAsync(posts, currentUserId);
 
             return new PaginationModel<PostDetailVModel>
             {
@@ -345,32 +286,17 @@ namespace SL.Services.Services
 
         public async Task<PaginationModel<PostDetailVModel>> GetPostsByHashtagAsync(string tag, PostFilterVModel filter)
         {
-            var currentUserId = GlobalUserId;
-            var normalizedTag = tag.TrimStart('#').ToLower();
+            var currentUserId = _currentUser.UserId;
+            var normalizedTag = tag.TrimStart('#').ToLowerInvariant();
 
-            var query = _context.PostHashtags
-                .Include(ph => ph.Post).ThenInclude(p => p.User)
-                .Include(ph => ph.Post).ThenInclude(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder)).ThenInclude(pm => pm.File)
-                .Include(ph => ph.Post).ThenInclude(p => p.PostHashtags).ThenInclude(ph2 => ph2.Hashtag)
-                .Where(ph => ph.Hashtag.Tag == normalizedTag && ph.Post.IsActive == true)
-                .Select(ph => ph.Post);
+            var blockedUserIds = !string.IsNullOrEmpty(currentUserId)
+                ? await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId)
+                : new List<string>();
 
-            // Chỉ lấy bài viết Public (trừ khi là bài của chính mình)
-            query = query.Where(p => p.Privacy == PrivacyLevel.Public || p.UserId == currentUserId);
+            var (totalRecords, posts) = await _postRepository.GetPostsByHashtagAsync(
+                normalizedTag, currentUserId, blockedUserIds, filter);
 
-            var totalRecords = await query.CountAsync();
-
-            var posts = await query
-                .OrderByDescending(p => p.CreatedDate)
-                .Skip((filter.PageNumber - 1) * filter.PageSize)
-                .Take(filter.PageSize)
-                .ToListAsync();
-
-            var records = new List<PostDetailVModel>();
-            foreach (var post in posts)
-            {
-                records.Add(await MapToDetailVModelAsync(post, currentUserId));
-            }
+            var records = await MapPostsToDetailVModelsAsync(posts, currentUserId);
 
             return new PaginationModel<PostDetailVModel>
             {
@@ -386,11 +312,11 @@ namespace SL.Services.Services
             if (string.IsNullOrWhiteSpace(content)) return;
 
             var matches = Regex.Matches(content, @"#(\w+)");
-            var tags = matches.Select(m => m.Groups[1].Value.ToLower()).Distinct().ToList();
+            var tags = matches.Select(m => m.Groups[1].Value.ToLowerInvariant()).Distinct().ToList();
 
             foreach (var tag in tags)
             {
-                var hashtag = await _context.Hashtags.FirstOrDefaultAsync(h => h.Tag == tag);
+                var hashtag = await _postRepository.GetHashtagByTagAsync(tag);
                 if (hashtag == null)
                 {
                     hashtag = new Hashtag
@@ -400,15 +326,15 @@ namespace SL.Services.Services
                         CreatedDate = DateTime.UtcNow,
                         IsActive = true
                     };
-                    _context.Hashtags.Add(hashtag);
-                    await _context.SaveChangesAsync();
+                    await _postRepository.AddHashtagAsync(hashtag);
+                    await _unitOfWork.SaveChangesAsync();
                 }
                 else
                 {
                     hashtag.UsageCount++;
                 }
 
-                _context.PostHashtags.Add(new PostHashtag
+                await _postRepository.AddPostHashtagAsync(new PostHashtag
                 {
                     PostId = postId,
                     HashtagId = hashtag.Id
@@ -416,49 +342,28 @@ namespace SL.Services.Services
             }
         }
 
-        private async Task<PostDetailVModel> MapToDetailVModelAsync(Post post, string? currentUserId)
+        private async Task<List<PostDetailVModel>> MapPostsToDetailVModelsAsync(List<Post> posts, string? currentUserId)
         {
-            var author = post.User;
-            ReactionType? userReaction = null;
+            if (posts.Count == 0) return new List<PostDetailVModel>();
 
-            if (!string.IsNullOrEmpty(currentUserId))
+            var authorIds = posts.Select(p => p.UserId).Distinct().ToList();
+            var postIds = posts.Select(p => p.Id).ToList();
+
+            var authors = await _identityService.FindByIdsAsync(authorIds);
+            var reactionSummaries = await _postRepository.GetReactionSummariesForPostsAsync(postIds, currentUserId);
+
+            return posts.Select(post =>
             {
-                var reaction = await _context.Reactions
-                    .FirstOrDefaultAsync(r => r.TargetType == ReactionTargetType.Post
-                                           && r.TargetId == post.Id
-                                           && r.UserId == currentUserId
-                                           && r.IsActive == true);
-                if (reaction != null)
-                {
-                    userReaction = reaction.Type;
-                }
-            }
+                authors.TryGetValue(post.UserId, out var author);
+                reactionSummaries.TryGetValue(post.Id, out var summary);
 
-            var topReactions = await _context.Reactions
-                .Where(r => r.TargetType == ReactionTargetType.Post
-                         && r.TargetId == post.Id
-                         && r.IsActive == true)
-                .GroupBy(r => r.Type)
-                .OrderByDescending(g => g.Count())
-                .Select(g => g.Key)
-                .Take(3)
-                .ToListAsync();
-
-            return PostMappings.EntityToDetailVModel(post, currentUserId, userReaction, topReactions);
-        }
-
-        private static Expression<Func<Post, bool>> BuildQueryable(PostFilterVModel fParams)
-        {
-            return p =>
-                (fParams.IsActive == null || p.IsActive == fParams.IsActive) &&
-                (!fParams.GroupId.HasValue ? p.GroupId == null : p.GroupId == fParams.GroupId.Value) &&
-                (!fParams.IsExpenseOnly.HasValue || (fParams.IsExpenseOnly.Value ? p.IsExpense : true)) &&
-                (!fParams.ExpenseCategoryId.HasValue || p.ExpenseCategoryId == fParams.ExpenseCategoryId.Value) &&
-                (!fParams.MinAmount.HasValue || p.Amount >= fParams.MinAmount.Value) &&
-                (!fParams.MaxAmount.HasValue || p.Amount <= fParams.MaxAmount.Value) &&
-                (string.IsNullOrEmpty(fParams.SearchString) || (p.Content != null && p.Content.Contains(fParams.SearchString)) || (p.FoodName != null && p.FoodName.Contains(fParams.SearchString))) &&
-                (!fParams.FromDate.HasValue || p.CreatedDate >= fParams.FromDate.Value) &&
-                (!fParams.ToDate.HasValue || p.CreatedDate <= fParams.ToDate.Value);
+                return PostMappings.EntityToDetailVModel(
+                    post,
+                    author,
+                    currentUserId,
+                    summary?.UserReaction,
+                    summary?.TopReactions);
+            }).ToList();
         }
 
         #endregion

@@ -1,15 +1,11 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Ultilities;
-using SL.Domain.IServices;
-using SL.Domain.IServices.ISysServices;
-using SL.Infrastructures.EntityFramework;
-using SL.Infrastructures.EntityFramework.Entities.SysEntities;
-using SL.Services.Services;
-using SL.Services.Services.SysServices;
+using SL.Domain.Configurations;
+using SL.Infrastructures;
+using SL.Services;
 using SL.WebApi.Middleware;
 using System.Text;
 
@@ -31,18 +27,14 @@ builder.Services.AddSession(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
 });
-builder.Services.AddControllers()
+
+builder.Services.AddControllersWithViews()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new DateOnlyJsonConverter());
         options.JsonSerializerOptions.PropertyNamingPolicy = null;
     });
 
-// Add services to the container.
-builder.Services.AddControllers();
-
-//Register DBContext
-builder.Services.AddDbContext<SnapLifeContext>(opt => opt.UseSqlServer(builder.Configuration.GetConnectionString("SnapLifeDatabase")));
 builder.Services.AddEndpointsApiExplorer();
 
 builder.Services.AddSwaggerGen(setup =>
@@ -82,7 +74,7 @@ builder.Services.AddSwaggerGen(setup =>
     });
 });
 
-//Add CORS
+// CORS
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(name: Strings.AllowOrigins.PolicyWithOrigins, policy =>
@@ -91,7 +83,8 @@ builder.Services.AddCors(options =>
     });
 });
 
-//JWT LOGIN
+// JWT Authentication (unified JwtSettings)
+var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>() ?? new JwtSettings();
 builder.Services.AddAuthentication(opt =>
 {
     opt.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -104,42 +97,20 @@ builder.Services.AddAuthentication(opt =>
         ValidateAudience = true,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
-        ValidIssuer = builder.Configuration["Jwt:Issuer"],
-        ValidAudience = builder.Configuration["Jwt:Audience"],
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"] ?? "4335d179-a729-489c-82ec-b5ccd05a10f5"))
+        ValidIssuer = jwtSettings.Issuer,
+        ValidAudience = jwtSettings.Audience,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Key))
     };
 });
 
-//MVC
-builder.Services.AddControllersWithViews();
-
-// IDENTITY & DI
-builder.Services.AddIdentityCore<AspNetUsers>(options =>
-{
-    options.Password.RequireDigit = false;
-    options.Password.RequiredLength = 6;
-    options.Password.RequireNonAlphanumeric = false;
-    options.Password.RequireUppercase = false;
-    options.Password.RequireLowercase = false;
-    options.User.RequireUniqueEmail = true;
-})
-.AddRoles<AspNetRoles>()
-.AddEntityFrameworkStores<SnapLifeContext>();
-
-builder.Services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
-builder.Services.AddSingleton<Globals>();
-builder.Services.AddScoped<IAuthService, AuthService>();
-builder.Services.AddScoped<IFileService, FileService>();
-builder.Services.AddScoped<IUserService, UserService>();
-builder.Services.AddScoped<IRelationshipService, RelationshipService>();
-builder.Services.AddScoped<IPostService, PostService>();
-builder.Services.AddScoped<IReactionService, ReactionService>();
-builder.Services.AddScoped<IExpenseService, ExpenseService>();
-
-// Config for memory cache
+// Onion Architecture Composition Root
+builder.Services.AddApplicationServices();
+builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMemoryCache();
 
 var app = builder.Build();
+
+app.UseMiddleware<ErrorHandlerMiddleware>();
 
 app.UseSwagger();
 app.UseSwaggerUI();
@@ -157,21 +128,13 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseStaticFiles();
-
 app.UseRouting();
-
 app.UseCors(Strings.AllowOrigins.PolicyWithOrigins);
-
 app.UseAuthentication();
-
 app.UseAuthorization();
-
-app.UseMiddleware<ErrorHandlerMiddleware>();
-
 app.UseSession();
 
 app.MapControllers();
-
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");

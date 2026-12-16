@@ -1,112 +1,102 @@
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Enums;
+using SL.Domain.Interfaces.Repositories;
+using SL.Domain.Interfaces.Services;
 using SL.Domain.IServices;
 using SL.Domain.VModels.User;
-using SL.Infrastructures.EntityFramework;
-using SL.Infrastructures.EntityFramework.Entities;
-using SL.Infrastructures.EntityFramework.Entities.SysEntities;
+using SL.Services.Mappings;
 
 namespace SL.Services.Services
 {
-    public class UserService : Globals, IUserService
+    public class UserService : IUserService
     {
-        private readonly UserManager<AspNetUsers> _userManager;
-        private readonly SnapLifeContext _context;
+        private readonly IIdentityService _identityService;
+        private readonly IUserQueryRepository _userQueryRepository;
+        private readonly IRelationshipRepository _relationshipRepository;
+        private readonly ICurrentUserService _currentUser;
 
         public UserService(
-            UserManager<AspNetUsers> userManager,
-            SnapLifeContext context,
-            IHttpContextAccessor contextAccessor) : base(contextAccessor)
+            IIdentityService identityService,
+            IUserQueryRepository userQueryRepository,
+            IRelationshipRepository relationshipRepository,
+            ICurrentUserService currentUser)
         {
-            _userManager = userManager;
-            _context = context;
+            _identityService = identityService;
+            _userQueryRepository = userQueryRepository;
+            _relationshipRepository = relationshipRepository;
+            _currentUser = currentUser;
         }
 
         public async Task<UserProfileVModel?> GetProfileAsync(string userIdOrUserName)
         {
             if (string.IsNullOrWhiteSpace(userIdOrUserName)) return null;
 
-            var targetUser = await _userManager.FindByIdAsync(userIdOrUserName)
-                             ?? await _userManager.FindByNameAsync(userIdOrUserName);
+            var targetUser = await _identityService.FindByIdAsync(userIdOrUserName)
+                             ?? await _identityService.FindByUserNameAsync(userIdOrUserName);
 
             if (targetUser == null || targetUser.IsActive != true) return null;
 
-            var profile = new UserProfileVModel
-            {
-                Id = targetUser.Id,
-                UserName = targetUser.UserName,
-                Email = targetUser.Email,
-                FirstName = targetUser.FirstName,
-                LastName = targetUser.LastName,
-                FullName = targetUser.FullName,
-                AvatarUrl = targetUser.AvatarUrl,
-                CoverImageUrl = targetUser.CoverImageUrl,
-                Sex = targetUser.Sex,
-                Birthday = targetUser.Birthday,
-                Address = targetUser.Address,
-                Bio = targetUser.Bio,
-                IsPrivate = targetUser.IsPrivate,
-                IsVerified = targetUser.IsVerified,
-                FollowersCount = targetUser.FollowersCount,
-                FollowingCount = targetUser.FollowingCount,
-                FriendsCount = await _context.UserRelationships
-                    .CountAsync(r => (r.SourceUserId == targetUser.Id || r.TargetUserId == targetUser.Id)
-                                  && r.Type == RelationshipType.Friend
-                                  && r.Status == RelationshipStatus.Accepted
-                                  && r.IsActive == true),
-                PostsCount = targetUser.PostsCount,
-                CreatedDate = targetUser.CreatedDate
-            };
+            var friendsCount = await _relationshipRepository.CountFriendsAsync(targetUser.Id);
 
-            // Nếu người gọi đã đăng nhập, tính toán trạng thái quan hệ
-            var currentUserId = GlobalUserId;
+            bool isFollowing = false;
+            bool isFollowedBy = false;
+            bool isFriend = false;
+            bool hasSentFriendRequest = false;
+            bool hasReceivedFriendRequest = false;
+            bool isBlocked = false;
+
+            var currentUserId = _currentUser.UserId;
             if (!string.IsNullOrEmpty(currentUserId) && currentUserId != targetUser.Id)
             {
-                var relationships = await _context.UserRelationships
-                    .Where(r => (r.SourceUserId == currentUserId && r.TargetUserId == targetUser.Id)
-                             || (r.SourceUserId == targetUser.Id && r.TargetUserId == currentUserId))
-                    .ToListAsync();
+                var relationships = await _relationshipRepository.GetAllBetweenUsersAsync(currentUserId, targetUser.Id);
 
-                profile.IsFollowing = relationships.Any(r => r.SourceUserId == currentUserId
-                                                          && r.TargetUserId == targetUser.Id
-                                                          && r.Type == RelationshipType.Follow);
+                isFollowing = relationships.Any(r => r.SourceUserId == currentUserId
+                                                  && r.TargetUserId == targetUser.Id
+                                                  && r.Type == RelationshipType.Follow);
 
-                profile.IsFollowedBy = relationships.Any(r => r.SourceUserId == targetUser.Id
-                                                           && r.TargetUserId == currentUserId
-                                                           && r.Type == RelationshipType.Follow);
+                isFollowedBy = relationships.Any(r => r.SourceUserId == targetUser.Id
+                                                   && r.TargetUserId == currentUserId
+                                                   && r.Type == RelationshipType.Follow);
 
-                profile.IsFriend = relationships.Any(r => r.Type == RelationshipType.Friend
-                                                       && r.Status == RelationshipStatus.Accepted);
+                isFriend = relationships.Any(r => r.Type == RelationshipType.Friend
+                                               && r.Status == RelationshipStatus.Accepted);
 
-                profile.HasSentFriendRequest = relationships.Any(r => r.SourceUserId == currentUserId
-                                                                   && r.TargetUserId == targetUser.Id
-                                                                   && r.Type == RelationshipType.FriendRequest
-                                                                   && r.Status == RelationshipStatus.Pending);
+                hasSentFriendRequest = relationships.Any(r => r.SourceUserId == currentUserId
+                                                           && r.TargetUserId == targetUser.Id
+                                                           && r.Type == RelationshipType.FriendRequest
+                                                           && r.Status == RelationshipStatus.Pending);
 
-                profile.HasReceivedFriendRequest = relationships.Any(r => r.SourceUserId == targetUser.Id
-                                                                       && r.TargetUserId == currentUserId
-                                                                       && r.Type == RelationshipType.FriendRequest
-                                                                       && r.Status == RelationshipStatus.Pending);
+                hasReceivedFriendRequest = relationships.Any(r => r.SourceUserId == targetUser.Id
+                                                               && r.TargetUserId == currentUserId
+                                                               && r.Type == RelationshipType.FriendRequest
+                                                               && r.Status == RelationshipStatus.Pending);
 
-                profile.IsBlocked = relationships.Any(r => r.SourceUserId == currentUserId
-                                                        && r.TargetUserId == targetUser.Id
-                                                        && r.Type == RelationshipType.Block);
+                isBlocked = relationships.Any(r => r.SourceUserId == currentUserId
+                                                && r.TargetUserId == targetUser.Id
+                                                && r.Type == RelationshipType.Block);
             }
 
-            return profile;
+            return UserMappings.EntityToProfile(
+                targetUser,
+                friendsCount,
+                isFollowing,
+                isFollowedBy,
+                isFriend,
+                hasSentFriendRequest,
+                hasReceivedFriendRequest,
+                isBlocked);
         }
 
         public async Task<ResponseResult> UpdateProfileAsync(UpdateProfileRequest request)
         {
-            if (string.IsNullOrEmpty(GlobalUserId))
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
             {
                 return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated);
             }
 
-            var user = await _userManager.FindByIdAsync(GlobalUserId);
+            var user = await _identityService.FindByIdAsync(currentUserId);
             if (user == null)
             {
                 return new ErrorResponseResult(Strings.Messages.NotFound);
@@ -121,9 +111,9 @@ namespace SL.Services.Services
             if (request.IsPrivate.HasValue) user.IsPrivate = request.IsPrivate.Value;
 
             user.UpdatedDate = DateTime.UtcNow;
-            user.UpdatedBy = GlobalUserId;
+            user.UpdatedBy = currentUserId;
 
-            var result = await _userManager.UpdateAsync(user);
+            var result = await _identityService.UpdateProfileAsync(user);
             if (!result.Succeeded)
             {
                 return new ErrorResponseResult("Failed to update profile.");
@@ -134,56 +124,22 @@ namespace SL.Services.Services
 
         public async Task<PaginationModel<UserSummaryVModel>> SearchUsersAsync(UserSearchFilterVModel filter)
         {
-            var query = _context.Users.AsNoTracking().Where(u => u.IsActive == true);
+            var (total, users) = await _userQueryRepository.SearchUsersAsync(filter);
 
-            if (!string.IsNullOrWhiteSpace(filter.Keyword))
-            {
-                var kw = filter.Keyword.Trim().ToLower();
-                query = query.Where(u => (u.UserName != null && u.UserName.ToLower().Contains(kw))
-                                      || (u.FirstName != null && u.FirstName.ToLower().Contains(kw))
-                                      || (u.LastName != null && u.LastName.ToLower().Contains(kw)));
-            }
+            var currentUserId = _currentUser.UserId;
+            var followings = !string.IsNullOrEmpty(currentUserId)
+                ? await _relationshipRepository.GetFollowingIdsAsync(currentUserId)
+                : new HashSet<string>();
 
-            var total = await query.CountAsync();
-            var pageNumber = Math.Max(1, filter.PageNumber);
-            var pageSize = Math.Clamp(filter.PageSize, 1, 100);
-
-            var currentUserId = GlobalUserId;
-            var followings = new HashSet<string>();
-            if (!string.IsNullOrEmpty(currentUserId))
-            {
-                followings = (await _context.UserRelationships
-                    .Where(r => r.SourceUserId == currentUserId && r.Type == RelationshipType.Follow)
-                    .Select(r => r.TargetUserId)
-                    .ToListAsync()).ToHashSet();
-            }
-
-            var users = await query
-                .OrderByDescending(u => u.FollowersCount)
-                .Skip((pageNumber - 1) * pageSize)
-                .Take(pageSize)
-                .Select(u => new UserSummaryVModel
-                {
-                    Id = u.Id,
-                    UserName = u.UserName,
-                    FullName = u.FullName,
-                    AvatarUrl = u.AvatarUrl,
-                    Bio = u.Bio,
-                    IsVerified = u.IsVerified
-                })
-                .ToListAsync();
-
-            foreach (var user in users)
-            {
-                user.IsFollowing = followings.Contains(user.Id);
-            }
+            var summaries = users
+                .Select(u => UserMappings.EntityToSummary(u, isFollowing: followings.Contains(u.Id)))
+                .ToList();
 
             return new PaginationModel<UserSummaryVModel>
             {
                 TotalRecords = total,
-                Records = users
+                Records = summaries
             };
         }
     }
 }
-

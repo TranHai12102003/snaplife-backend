@@ -1,11 +1,11 @@
+using SL.Domain.Entities;
 using SL.Domain.VModels.User;
-using SL.Infrastructures.EntityFramework.Entities.SysEntities;
 
 namespace SL.Services.Mappings
 {
     public static class UserMappings
     {
-        public static UserSummaryVModel EntityToSummary(AspNetUsers entity, bool isFriend = false, bool isFollowing = false)
+        public static UserSummaryVModel EntityToSummary(AppUser entity, bool isFriend = false, bool isFollowing = false)
         {
             return new UserSummaryVModel
             {
@@ -21,7 +21,7 @@ namespace SL.Services.Mappings
         }
 
         public static UserProfileVModel EntityToProfile(
-            AspNetUsers entity,
+            AppUser entity,
             int friendsCount,
             bool isFollowing = false,
             bool isFollowedBy = false,
@@ -61,4 +61,3 @@ namespace SL.Services.Mappings
         }
     }
 }
-

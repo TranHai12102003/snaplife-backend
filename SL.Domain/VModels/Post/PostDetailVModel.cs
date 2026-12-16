@@ -1,5 +1,5 @@
 using SL.Domain.VModels.User;
-using SL.Infrastructures.EntityFramework.Entities;
+using SL.Domain.Enums;
 
 namespace SL.Domain.VModels.Post
 {

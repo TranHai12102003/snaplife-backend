@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using SL.Infrastructures.EntityFramework.Entities;
-using SL.Infrastructures.EntityFramework.Entities.SysEntities;
+using SL.Domain.Entities;
+using SL.Domain.Entities.Common;
 using SL.Infrastructures.EntityFramework.SeedData;
+using SL.Infrastructures.Identity;
 
 namespace SL.Infrastructures.EntityFramework
 {
@@ -42,6 +43,14 @@ namespace SL.Infrastructures.EntityFramework
             base.OnModelCreating(modelBuilder);
 
             modelBuilder.Entity<SysFile>().ToTable("MediaFiles");
+
+            // Post to User
+            modelBuilder.Entity<Post>()
+                .HasOne<AspNetUsers>()
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
 
             // Composite Key for PostHashtag
             modelBuilder.Entity<PostHashtag>()
@@ -85,16 +94,18 @@ namespace SL.Infrastructures.EntityFramework
 
             // Comment to User
             modelBuilder.Entity<Comment>()
-                .HasOne(c => c.User)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(c => c.UserId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 
-            // Bookmark: Restrict on Post/User to avoid multiple cascade paths in SQL Server
+            // Bookmark: Restrict on User to avoid multiple cascade paths in SQL Server
             modelBuilder.Entity<Bookmark>()
-                .HasOne(b => b.User)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(b => b.UserId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 
             modelBuilder.Entity<Bookmark>()
@@ -105,15 +116,17 @@ namespace SL.Infrastructures.EntityFramework
 
             // User Relationship: Source and Target users (Restrict both to avoid cascade cycle)
             modelBuilder.Entity<UserRelationship>()
-                .HasOne(ur => ur.SourceUser)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(ur => ur.SourceUserId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 
             modelBuilder.Entity<UserRelationship>()
-                .HasOne(ur => ur.TargetUser)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(ur => ur.TargetUserId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 
             modelBuilder.Entity<UserRelationship>()
@@ -122,13 +135,14 @@ namespace SL.Infrastructures.EntityFramework
 
             // Notification: Receiver and Actor (Actor Restrict)
             modelBuilder.Entity<Notification>()
-                .HasOne(n => n.Receiver)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(n => n.ReceiverId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.Cascade);
 
             modelBuilder.Entity<Notification>()
-                .HasOne(n => n.Actor)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(n => n.ActorId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -147,13 +161,21 @@ namespace SL.Infrastructures.EntityFramework
                 .HasPrecision(18, 2);
 
             modelBuilder.Entity<Story>()
+                .HasOne<AspNetUsers>()
+                .WithMany()
+                .HasForeignKey(s => s.UserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<Story>()
                 .HasIndex(s => new { s.UserId, s.ExpiresAt });
 
             // StoryView: ViewerUser Restrict to avoid multiple cascade paths
             modelBuilder.Entity<StoryView>()
-                .HasOne(sv => sv.ViewerUser)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(sv => sv.ViewerUserId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
 
             modelBuilder.Entity<StoryView>()
@@ -168,10 +190,26 @@ namespace SL.Infrastructures.EntityFramework
 
             // Reaction to User Restrict
             modelBuilder.Entity<Reaction>()
-                .HasOne(r => r.User)
+                .HasOne<AspNetUsers>()
                 .WithMany()
                 .HasForeignKey(r => r.UserId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
+
+            // UserDevice & UserRefreshToken to User
+            modelBuilder.Entity<UserDevice>()
+                .HasOne<AspNetUsers>()
+                .WithMany()
+                .HasForeignKey(ud => ud.UserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<UserRefreshToken>()
+                .HasOne<AspNetUsers>()
+                .WithMany()
+                .HasForeignKey(rt => rt.UserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
 
             // Post to ExpenseCategory
             modelBuilder.Entity<Post>()
