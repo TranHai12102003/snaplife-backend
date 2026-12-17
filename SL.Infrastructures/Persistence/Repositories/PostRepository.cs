@@ -1,0 +1,231 @@
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using SL.Domain.Entities;
+using SL.Domain.Enums;
+using SL.Domain.Interfaces.Repositories;
+using SL.Domain.VModels.Post;
+using SL.Infrastructures.EntityFramework;
+
+namespace SL.Infrastructures.Persistence.Repositories
+{
+    public class PostRepository : IPostRepository
+    {
+        private readonly SnapLifeContext _context;
+
+        public PostRepository(SnapLifeContext context)
+        {
+            _context = context;
+        }
+
+        public Task<Post?> GetByIdAsync(long postId)
+        {
+            return _context.Posts.FindAsync(postId).AsTask();
+        }
+
+        public Task<Post?> GetActiveByIdAsync(long postId, bool includeHashtags = false)
+        {
+            IQueryable<Post> query = _context.Posts;
+            if (includeHashtags)
+            {
+                query = query.Include(p => p.PostHashtags);
+            }
+
+            return query.FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
+        }
+
+        public Task<Post?> GetActiveByIdWithDetailsAsync(long postId)
+        {
+            return _context.Posts
+                .AsNoTracking()
+                .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
+                    .ThenInclude(pm => pm.File)
+                .Include(p => p.PostHashtags)
+                    .ThenInclude(ph => ph.Hashtag)
+                .FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
+        }
+
+        public async Task<(long TotalRecords, List<Post> Posts)> GetFriendsFeedAsync(
+            string currentUserId,
+            IReadOnlyCollection<string> feedAuthorIds,
+            IReadOnlyCollection<string> blockedUserIds,
+            PostFilterVModel filter)
+        {
+            var baseQuery = _context.Posts
+                .AsNoTracking()
+                .Where(BuildQueryable(filter))
+                .Where(p => !blockedUserIds.Contains(p.UserId) && feedAuthorIds.Contains(p.UserId))
+                .Where(p => p.UserId == currentUserId || p.Privacy == PrivacyLevel.Friends || p.Privacy == PrivacyLevel.Public);
+
+            // CountAsync before heavy Includes
+            var totalRecords = await baseQuery.CountAsync();
+
+            var posts = await baseQuery
+                .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
+                    .ThenInclude(pm => pm.File)
+                .Include(p => p.PostHashtags)
+                    .ThenInclude(ph => ph.Hashtag)
+                .OrderByDescending(p => p.IsPinned)
+                .ThenByDescending(p => p.CreatedDate)
+                .Skip((filter.PageNumber - 1) * filter.PageSize)
+                .Take(filter.PageSize)
+                .ToListAsync();
+
+            return (totalRecords, posts);
+        }
+
+        public async Task<(long TotalRecords, List<Post> Posts)> GetUserPostsAsync(
+            string targetUserId,
+            bool isSelf,
+            bool isFriend,
+            PostFilterVModel filter)
+        {
+            var baseQuery = _context.Posts
+                .AsNoTracking()
+                .Where(BuildQueryable(filter))
+                .Where(p => p.UserId == targetUserId);
+
+            if (!isSelf)
+            {
+                baseQuery = isFriend
+                    ? baseQuery.Where(p => p.Privacy == PrivacyLevel.Friends || p.Privacy == PrivacyLevel.Public)
+                    : baseQuery.Where(p => p.Privacy == PrivacyLevel.Public);
+            }
+
+            var totalRecords = await baseQuery.CountAsync();
+
+            var posts = await baseQuery
+                .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
+                    .ThenInclude(pm => pm.File)
+                .Include(p => p.PostHashtags)
+                    .ThenInclude(ph => ph.Hashtag)
+                .OrderByDescending(p => p.IsPinned)
+                .ThenByDescending(p => p.CreatedDate)
+                .Skip((filter.PageNumber - 1) * filter.PageSize)
+                .Take(filter.PageSize)
+                .ToListAsync();
+
+            return (totalRecords, posts);
+        }
+
+        public async Task<(long TotalRecords, List<Post> Posts)> GetPostsByHashtagAsync(
+            string normalizedTag,
+            string? currentUserId,
+            IReadOnlyCollection<string> blockedUserIds,
+            PostFilterVModel filter)
+        {
+            var baseQuery = _context.PostHashtags
+                .AsNoTracking()
+                .Where(ph => ph.Hashtag.Tag == normalizedTag && ph.Post.IsActive == true)
+                .Select(ph => ph.Post)
+                .Where(BuildQueryable(filter))
+                .Where(p => !blockedUserIds.Contains(p.UserId))
+                .Where(p => p.Privacy == PrivacyLevel.Public || p.UserId == currentUserId);
+
+            var totalRecords = await baseQuery.CountAsync();
+
+            var posts = await baseQuery
+                .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
+                    .ThenInclude(pm => pm.File)
+                .Include(p => p.PostHashtags)
+                    .ThenInclude(ph => ph.Hashtag)
+                .OrderByDescending(p => p.CreatedDate)
+                .Skip((filter.PageNumber - 1) * filter.PageSize)
+                .Take(filter.PageSize)
+                .ToListAsync();
+
+            return (totalRecords, posts);
+        }
+
+        public async Task<Dictionary<long, PostReactionSummary>> GetReactionSummariesForPostsAsync(
+            IReadOnlyCollection<long> postIds,
+            string? currentUserId)
+        {
+            if (postIds.Count == 0) return new Dictionary<long, PostReactionSummary>();
+
+            var userReactions = new Dictionary<long, ReactionType>();
+            if (!string.IsNullOrEmpty(currentUserId))
+            {
+                userReactions = await _context.Reactions
+                    .AsNoTracking()
+                    .Where(r => r.TargetType == ReactionTargetType.Post
+                             && postIds.Contains(r.TargetId)
+                             && r.UserId == currentUserId
+                             && r.IsActive == true)
+                    .ToDictionaryAsync(r => r.TargetId, r => r.Type);
+            }
+
+            var reactionGroups = await _context.Reactions
+                .AsNoTracking()
+                .Where(r => r.TargetType == ReactionTargetType.Post
+                         && postIds.Contains(r.TargetId)
+                         && r.IsActive == true)
+                .GroupBy(r => new { r.TargetId, r.Type })
+                .Select(g => new { g.Key.TargetId, g.Key.Type, Count = g.Count() })
+                .ToListAsync();
+
+            var topByPost = reactionGroups
+                .GroupBy(g => g.TargetId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.OrderByDescending(x => x.Count).Select(x => x.Type).Take(3).ToList());
+
+            var result = new Dictionary<long, PostReactionSummary>(postIds.Count);
+            foreach (var postId in postIds)
+            {
+                ReactionType? userReaction = userReactions.TryGetValue(postId, out var ur) ? ur : null;
+                var topReactions = topByPost.TryGetValue(postId, out var tr) ? tr : new List<ReactionType>();
+                result[postId] = new PostReactionSummary(userReaction, topReactions);
+            }
+
+            return result;
+        }
+
+        public async Task AddAsync(Post post)
+        {
+            await _context.Posts.AddAsync(post);
+        }
+
+        public async Task AddPostMediasAsync(IEnumerable<PostMedia> postMedias)
+        {
+            await _context.PostMedias.AddRangeAsync(postMedias);
+        }
+
+        public Task<Hashtag?> GetHashtagByTagAsync(string normalizedTag)
+        {
+            return _context.Hashtags.FirstOrDefaultAsync(h => h.Tag == normalizedTag);
+        }
+
+        public async Task AddHashtagAsync(Hashtag hashtag)
+        {
+            await _context.Hashtags.AddAsync(hashtag);
+        }
+
+        public async Task AddPostHashtagAsync(PostHashtag postHashtag)
+        {
+            await _context.PostHashtags.AddAsync(postHashtag);
+        }
+
+        public void RemovePostHashtags(IEnumerable<PostHashtag> postHashtags)
+        {
+            _context.PostHashtags.RemoveRange(postHashtags);
+        }
+
+        private static Expression<Func<Post, bool>> BuildQueryable(PostFilterVModel fParams)
+        {
+            return p =>
+                (fParams.IsActive == null || p.IsActive == fParams.IsActive) &&
+                (!fParams.GroupId.HasValue ? p.GroupId == null : p.GroupId == fParams.GroupId.Value) &&
+                (!fParams.IsExpenseOnly.HasValue || (fParams.IsExpenseOnly.Value ? p.IsExpense : true)) &&
+                (!fParams.ExpenseCategoryId.HasValue || p.ExpenseCategoryId == fParams.ExpenseCategoryId.Value) &&
+                (!fParams.MinAmount.HasValue || p.Amount >= fParams.MinAmount.Value) &&
+                (!fParams.MaxAmount.HasValue || p.Amount <= fParams.MaxAmount.Value) &&
+                (string.IsNullOrEmpty(fParams.SearchString) || (p.Content != null && p.Content.Contains(fParams.SearchString)) || (p.FoodName != null && p.FoodName.Contains(fParams.SearchString))) &&
+                (!fParams.FromDate.HasValue || p.CreatedDate >= fParams.FromDate.Value) &&
+                (!fParams.ToDate.HasValue || p.CreatedDate <= fParams.ToDate.Value);
+        }
+    }
+}

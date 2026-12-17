@@ -1,4 +1,4 @@
-using SL.Infrastructures.EntityFramework.Entities;
+using SL.Domain.Enums;
 using System.ComponentModel.DataAnnotations;
 
 namespace SL.Domain.VModels.Post

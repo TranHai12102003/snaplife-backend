@@ -1,5 +1,13 @@
 namespace SL.Domain.VModels.Media
 {
+    public class FileUploadInput
+    {
+        public Stream Content { get; set; } = null!;
+        public string FileName { get; set; } = null!;
+        public string ContentType { get; set; } = string.Empty;
+        public long Length { get; set; }
+    }
+
     public class UploadFileResponse
     {
         public long FileId { get; set; }
@@ -28,17 +36,5 @@ namespace SL.Domain.VModels.Media
     public class UpdateCoverRequest
     {
         public long FileId { get; set; }
-    }
-
-    public class UploadFileRequest
-    {
-        public Microsoft.AspNetCore.Http.IFormFile File { get; set; } = null!;
-        public string? SubFolder { get; set; }
-    }
-
-    public class UploadMultipleFilesRequest
-    {
-        public List<Microsoft.AspNetCore.Http.IFormFile> Files { get; set; } = new List<Microsoft.AspNetCore.Http.IFormFile>();
-        public string? SubFolder { get; set; }
     }
 }

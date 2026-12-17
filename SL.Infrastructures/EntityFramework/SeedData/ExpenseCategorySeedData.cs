@@ -1,4 +1,4 @@
-using SL.Infrastructures.EntityFramework.Entities;
+using SL.Domain.Entities;
 
 namespace SL.Infrastructures.EntityFramework.SeedData
 {

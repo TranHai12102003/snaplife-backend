@@ -18,20 +18,13 @@ namespace SL.WebApi.Middleware
             {
                 var response = context.Response;
                 response.ContentType = "application/json";
-                var errCode = HttpStatusCode.InternalServerError;
-                switch (error)
+                var errCode = error switch
                 {
-                    case AppException:
-                        // custom application error
-                        break;
-                    case KeyNotFoundException:
-                        // not found error
-                        errCode = HttpStatusCode.NotFound;
-                        break;
-                    default:
-                        // unhandled error
-                        break;
-                }
+                    AppException => HttpStatusCode.BadRequest,
+                    UnauthorizedAccessException => HttpStatusCode.Unauthorized,
+                    KeyNotFoundException => HttpStatusCode.NotFound,
+                    _ => HttpStatusCode.InternalServerError
+                };
 
                 response.StatusCode = (int)errCode;
                 var result = JsonSerializer.Serialize(new ErrorResponseResult(error.Message));

@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Media;
+using SL.WebApi.Models.Media;
 
 namespace SL.WebApi.Controllers
 {
@@ -25,7 +25,21 @@ namespace SL.WebApi.Controllers
         {
             try
             {
-                var result = await _fileService.UploadFileAsync(request.File, request.SubFolder);
+                if (request.File == null)
+                {
+                    return BadRequest(new { message = "File is empty or not provided." });
+                }
+
+                await using var stream = request.File.OpenReadStream();
+                var input = new FileUploadInput
+                {
+                    Content = stream,
+                    FileName = request.File.FileName,
+                    ContentType = request.File.ContentType,
+                    Length = request.File.Length
+                };
+
+                var result = await _fileService.UploadFileAsync(input, request.SubFolder);
                 return Ok(result);
             }
             catch (ArgumentException ex)
@@ -47,14 +61,39 @@ namespace SL.WebApi.Controllers
         [Consumes("multipart/form-data")]
         public async Task<ActionResult<UploadMultipleFilesResponse>> UploadMultiple([FromForm] UploadMultipleFilesRequest request)
         {
+            var streams = new List<Stream>();
             try
             {
-                var result = await _fileService.UploadMultipleFilesAsync(request.Files, request.SubFolder);
+                var inputs = new List<FileUploadInput>();
+                if (request.Files != null)
+                {
+                    foreach (var file in request.Files)
+                    {
+                        var stream = file.OpenReadStream();
+                        streams.Add(stream);
+                        inputs.Add(new FileUploadInput
+                        {
+                            Content = stream,
+                            FileName = file.FileName,
+                            ContentType = file.ContentType,
+                            Length = file.Length
+                        });
+                    }
+                }
+
+                var result = await _fileService.UploadMultipleFilesAsync(inputs, request.SubFolder);
                 return Ok(result);
             }
             catch (Exception ex)
             {
                 return StatusCode(500, new { message = "An error occurred while uploading files: " + ex.Message });
+            }
+            finally
+            {
+                foreach (var stream in streams)
+                {
+                    await stream.DisposeAsync();
+                }
             }
         }
 
@@ -62,13 +101,20 @@ namespace SL.WebApi.Controllers
         [Authorize]
         public async Task<IActionResult> Delete(long fileId)
         {
-            var success = await _fileService.DeleteFileAsync(fileId);
-            if (!success)
+            try
             {
-                return NotFound(new { message = "File not found." });
-            }
+                var success = await _fileService.DeleteFileAsync(fileId);
+                if (!success)
+                {
+                    return NotFound(new { message = "File not found." });
+                }
 
-            return Ok(new { message = "File deleted successfully." });
+                return Ok(new { message = "File deleted successfully." });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return StatusCode(403, new { message = ex.Message });
+            }
         }
     }
 }

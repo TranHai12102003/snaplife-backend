@@ -1,5 +1,5 @@
+using SL.Domain.Entities;
 using SL.Domain.VModels.Expense;
-using SL.Infrastructures.EntityFramework.Entities;
 
 namespace SL.Services.Mappings
 {

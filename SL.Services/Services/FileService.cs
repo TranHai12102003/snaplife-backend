@@ -1,21 +1,21 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
-using SL.Domain.Common.Constants;
+using System.Text.RegularExpressions;
+using SL.Domain.Entities;
+using SL.Domain.Interfaces.Repositories;
+using SL.Domain.Interfaces.Services;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Media;
-using SL.Infrastructures.EntityFramework;
-using SL.Infrastructures.EntityFramework.Entities.SysEntities;
 
 namespace SL.Services.Services
 {
-    public class FileService : Globals, IFileService
+    public class FileService : IFileService
     {
-        private readonly SnapLifeContext _context;
-        private readonly IWebHostEnvironment _env;
-        private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly IFileRepository _fileRepository;
+        private readonly IFileStorageService _fileStorageService;
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly ICurrentUserService _currentUser;
 
-        // Các định dạng file hợp lệ
+        private static readonly Regex SafeSubFolderRegex = new("^[a-zA-Z0-9_-]{1,50}$", RegexOptions.Compiled);
+
         private static readonly HashSet<string> AllowedImageExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
             ".jpg", ".jpeg", ".png", ".webp", ".gif"
@@ -31,23 +31,24 @@ namespace SL.Services.Services
             ".exe", ".dll", ".bat", ".cmd", ".sh", ".php", ".asp", ".aspx", ".jsp", ".js", ".vbs", ".ps1"
         };
 
-        // Giới hạn dung lượng: Ảnh 15 MB, Video 100 MB
         private const long MaxImageSize = 15 * 1024 * 1024;
         private const long MaxVideoSize = 100 * 1024 * 1024;
 
         public FileService(
-            SnapLifeContext context,
-            IWebHostEnvironment env,
-            IHttpContextAccessor httpContextAccessor) : base(httpContextAccessor)
+            IFileRepository fileRepository,
+            IFileStorageService fileStorageService,
+            IUnitOfWork unitOfWork,
+            ICurrentUserService currentUser)
         {
-            _context = context;
-            _env = env;
-            _httpContextAccessor = httpContextAccessor;
+            _fileRepository = fileRepository;
+            _fileStorageService = fileStorageService;
+            _unitOfWork = unitOfWork;
+            _currentUser = currentUser;
         }
 
-        public async Task<UploadFileResponse> UploadFileAsync(IFormFile file, string? subFolder = null)
+        public async Task<UploadFileResponse> UploadFileAsync(FileUploadInput file, string? subFolder = null)
         {
-            if (file == null || file.Length == 0)
+            if (file == null || file.Content == null || file.Length == 0)
             {
                 throw new ArgumentException("File is empty or not provided.");
             }
@@ -81,60 +82,39 @@ namespace SL.Services.Services
                 throw new InvalidOperationException($"Unsupported file format: '{extension}'. Only standard images and videos are supported.");
             }
 
-            // Tạo thư mục lưu trữ theo thời gian: uploads/{type}/{yyyy}/{MM}/
-            var folderName = string.IsNullOrWhiteSpace(subFolder) ? fileType.ToLowerInvariant() : subFolder.Trim();
-            var datePath = Path.Combine("uploads", folderName, DateTime.UtcNow.ToString("yyyy"), DateTime.UtcNow.ToString("MM"));
-            
-            var webRoot = _env.WebRootPath;
-            if (string.IsNullOrEmpty(webRoot))
+            var folderName = string.IsNullOrWhiteSpace(subFolder)
+                ? fileType.ToLowerInvariant()
+                : subFolder.Trim();
+
+            if (!SafeSubFolderRegex.IsMatch(folderName))
             {
-                webRoot = Path.Combine(_env.ContentRootPath, "wwwroot");
+                throw new ArgumentException("Invalid subfolder name. Only alphanumeric characters, hyphens, and underscores are allowed.");
             }
 
-            var absoluteTargetDir = Path.Combine(webRoot, datePath);
-            if (!Directory.Exists(absoluteTargetDir))
-            {
-                Directory.CreateDirectory(absoluteTargetDir);
-            }
-
-            // Sinh tên file ngẫu nhiên tránh trùng lặp
-            var uniqueFileName = $"{Guid.NewGuid():N}_{DateTime.UtcNow.Ticks}{extension}";
-            var absoluteFilePath = Path.Combine(absoluteTargetDir, uniqueFileName);
-
-            using (var stream = new FileStream(absoluteFilePath, FileMode.Create))
-            {
-                await file.CopyToAsync(stream);
-            }
-
-            // Đường dẫn tương đối phục vụ URL tĩnh
-            var relativePath = "/" + Path.Combine(datePath, uniqueFileName).Replace("\\", "/");
+            var stored = await _fileStorageService.SaveFileAsync(file.Content, file.FileName, folderName);
 
             var sysFile = new SysFile
             {
-                FileName = file.FileName,
-                FilePath = relativePath,
+                FileName = Path.GetFileName(file.FileName),
+                FilePath = stored.RelativePath,
                 FileType = fileType,
                 MimeType = file.ContentType,
                 FileSize = file.Length,
                 StorageProvider = "Local",
-                CreatedBy = GlobalUserId,
+                CreatedBy = _currentUser.UserId,
                 CreatedDate = DateTime.UtcNow,
                 IsActive = true
             };
 
-            _context.SysFiles.Add(sysFile);
-            await _context.SaveChangesAsync();
-
-            var request = _httpContextAccessor.HttpContext?.Request;
-            var baseUrl = request != null ? $"{request.Scheme}://{request.Host}" : "";
-            var fullUrl = $"{baseUrl}{relativePath}";
+            await _fileRepository.AddAsync(sysFile);
+            await _unitOfWork.SaveChangesAsync();
 
             return new UploadFileResponse
             {
                 FileId = sysFile.Id,
                 FileName = sysFile.FileName,
                 FilePath = sysFile.FilePath,
-                FileUrl = fullUrl,
+                FileUrl = stored.FullUrl,
                 FileType = sysFile.FileType,
                 MimeType = sysFile.MimeType,
                 FileSize = sysFile.FileSize,
@@ -142,7 +122,7 @@ namespace SL.Services.Services
             };
         }
 
-        public async Task<UploadMultipleFilesResponse> UploadMultipleFilesAsync(List<IFormFile> files, string? subFolder = null)
+        public async Task<UploadMultipleFilesResponse> UploadMultipleFilesAsync(List<FileUploadInput> files, string? subFolder = null)
         {
             var response = new UploadMultipleFilesResponse();
 
@@ -174,31 +154,27 @@ namespace SL.Services.Services
 
         public async Task<bool> DeleteFileAsync(long fileId)
         {
-            var sysFile = await _context.SysFiles.FindAsync(fileId);
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                throw new UnauthorizedAccessException("User is not authenticated.");
+            }
+
+            var sysFile = await _fileRepository.GetByIdAsync(fileId);
             if (sysFile == null)
             {
                 return false;
             }
 
-            // Xóa file vật lý
-            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-            var relativeClean = sysFile.FilePath.TrimStart('/').Replace("/", "\\");
-            var absolutePath = Path.Combine(webRoot, relativeClean);
-
-            if (File.Exists(absolutePath))
+            if (!string.Equals(sysFile.CreatedBy, currentUserId, StringComparison.Ordinal))
             {
-                try
-                {
-                    File.Delete(absolutePath);
-                }
-                catch
-                {
-                    // Log ignore
-                }
+                throw new UnauthorizedAccessException("You are not authorized to delete this file.");
             }
 
-            _context.SysFiles.Remove(sysFile);
-            await _context.SaveChangesAsync();
+            await _fileStorageService.DeletePhysicalFileAsync(sysFile.FilePath);
+
+            _fileRepository.Remove(sysFile);
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
     }

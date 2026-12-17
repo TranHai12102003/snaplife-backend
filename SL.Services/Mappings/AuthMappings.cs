@@ -1,11 +1,11 @@
+using SL.Domain.Entities;
 using SL.Domain.VModels.SysVModels;
-using SL.Infrastructures.EntityFramework.Entities.SysEntities;
 
 namespace SL.Services.Mappings
 {
     public static class AuthMappings
     {
-        public static MeVModel EntityToVModel(AspNetUsers entity, IList<string>? roles = null)
+        public static MeVModel EntityToVModel(AppUser entity, IList<string>? roles = null)
         {
             return new MeVModel
             {
@@ -27,4 +27,3 @@ namespace SL.Services.Mappings
         }
     }
 }
-

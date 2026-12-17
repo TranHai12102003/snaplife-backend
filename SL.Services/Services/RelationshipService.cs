@@ -1,33 +1,40 @@
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Entities;
+using SL.Domain.Enums;
+using SL.Domain.Interfaces.Repositories;
+using SL.Domain.Interfaces.Services;
 using SL.Domain.IServices;
 using SL.Domain.VModels.User;
-using SL.Infrastructures.EntityFramework;
-using SL.Infrastructures.EntityFramework.Entities;
-using SL.Infrastructures.EntityFramework.Entities.SysEntities;
+using SL.Services.Mappings;
 
 namespace SL.Services.Services
 {
-    public class RelationshipService : Globals, IRelationshipService
+    public class RelationshipService : IRelationshipService
     {
-        private readonly SnapLifeContext _context;
-        private readonly UserManager<AspNetUsers> _userManager;
+        private readonly IRelationshipRepository _relationshipRepository;
+        private readonly IIdentityService _identityService;
+        private readonly INotificationRepository _notificationRepository;
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly ICurrentUserService _currentUser;
 
         public RelationshipService(
-            SnapLifeContext context,
-            UserManager<AspNetUsers> userManager,
-            IHttpContextAccessor contextAccessor) : base(contextAccessor)
+            IRelationshipRepository relationshipRepository,
+            IIdentityService identityService,
+            INotificationRepository notificationRepository,
+            IUnitOfWork unitOfWork,
+            ICurrentUserService currentUser)
         {
-            _context = context;
-            _userManager = userManager;
+            _relationshipRepository = relationshipRepository;
+            _identityService = identityService;
+            _notificationRepository = notificationRepository;
+            _unitOfWork = unitOfWork;
+            _currentUser = currentUser;
         }
 
         public async Task<RelationshipActionResponse> ToggleFollowAsync(string targetUserId)
         {
-            var currentUserId = GlobalUserId;
+            var currentUserId = _currentUser.UserId;
             if (string.IsNullOrEmpty(currentUserId))
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = Strings.Messages.UserNotAuthenticated };
@@ -38,27 +45,21 @@ namespace SL.Services.Services
                 return new RelationshipActionResponse { IsSuccess = false, Message = "You cannot follow yourself." };
             }
 
-            var targetUser = await _userManager.FindByIdAsync(targetUserId);
-            var currentUser = await _userManager.FindByIdAsync(currentUserId);
+            var targetUser = await _identityService.FindByIdAsync(targetUserId);
+            var currentUser = await _identityService.FindByIdAsync(currentUserId);
             if (targetUser == null || currentUser == null)
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = Strings.Messages.NotFound };
             }
 
-            var existingFollow = await _context.UserRelationships
-                .FirstOrDefaultAsync(r => r.SourceUserId == currentUserId
-                                       && r.TargetUserId == targetUserId
-                                       && r.Type == RelationshipType.Follow);
+            var existingFollow = await _relationshipRepository.GetDirectRelationshipAsync(
+                currentUserId, targetUserId, RelationshipType.Follow);
 
             if (existingFollow != null)
             {
-                // Đang follow -> Bỏ follow (Unfollow)
-                _context.UserRelationships.Remove(existingFollow);
-
-                currentUser.FollowingCount = Math.Max(0, currentUser.FollowingCount - 1);
-                targetUser.FollowersCount = Math.Max(0, targetUser.FollowersCount - 1);
-
-                await _context.SaveChangesAsync();
+                _relationshipRepository.Remove(existingFollow);
+                await _identityService.UpdateFollowCountersAsync(currentUserId, targetUserId, -1);
+                await _unitOfWork.SaveChangesAsync();
 
                 return new RelationshipActionResponse
                 {
@@ -68,51 +69,49 @@ namespace SL.Services.Services
                     Status = null
                 };
             }
-            else
+
+            if (await _relationshipRepository.IsBlockedAsync(currentUserId, targetUserId))
             {
-                // Chưa follow -> Tiến hành Follow
-                var newFollow = new UserRelationship
-                {
-                    SourceUserId = currentUserId,
-                    TargetUserId = targetUserId,
-                    Type = RelationshipType.Follow,
-                    Status = RelationshipStatus.Accepted,
-                    CreatedDate = DateTime.UtcNow,
-                    CreatedBy = currentUserId
-                };
-
-                _context.UserRelationships.Add(newFollow);
-
-                currentUser.FollowingCount++;
-                targetUser.FollowersCount++;
-
-                // Thêm thông báo
-                var notification = new Notification
-                {
-                    ReceiverId = targetUserId,
-                    ActorId = currentUserId,
-                    Type = NotificationType.Followed,
-                    Message = $"{currentUser.FullName} started following you.",
-                    CreatedDate = DateTime.UtcNow,
-                    CreatedBy = currentUserId
-                };
-                _context.Notifications.Add(notification);
-
-                await _context.SaveChangesAsync();
-
-                return new RelationshipActionResponse
-                {
-                    IsSuccess = true,
-                    Message = $"Followed {targetUser.UserName} successfully.",
-                    Type = RelationshipType.Follow,
-                    Status = RelationshipStatus.Accepted
-                };
+                return new RelationshipActionResponse { IsSuccess = false, Message = "Cannot follow this user." };
             }
+
+            var newFollow = new UserRelationship
+            {
+                SourceUserId = currentUserId,
+                TargetUserId = targetUserId,
+                Type = RelationshipType.Follow,
+                Status = RelationshipStatus.Accepted,
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = currentUserId
+            };
+
+            await _relationshipRepository.AddAsync(newFollow);
+            await _identityService.UpdateFollowCountersAsync(currentUserId, targetUserId, 1);
+
+            await _notificationRepository.AddAsync(new Notification
+            {
+                ReceiverId = targetUserId,
+                ActorId = currentUserId,
+                Type = NotificationType.Followed,
+                Message = $"{currentUser.FullName} started following you.",
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = currentUserId
+            });
+
+            await _unitOfWork.SaveChangesAsync();
+
+            return new RelationshipActionResponse
+            {
+                IsSuccess = true,
+                Message = $"Followed {targetUser.UserName} successfully.",
+                Type = RelationshipType.Follow,
+                Status = RelationshipStatus.Accepted
+            };
         }
 
         public async Task<RelationshipActionResponse> SendFriendRequestAsync(string targetUserId)
         {
-            var currentUserId = GlobalUserId;
+            var currentUserId = _currentUser.UserId;
             if (string.IsNullOrEmpty(currentUserId))
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = Strings.Messages.UserNotAuthenticated };
@@ -123,31 +122,36 @@ namespace SL.Services.Services
                 return new RelationshipActionResponse { IsSuccess = false, Message = "You cannot friend yourself." };
             }
 
-            var targetUser = await _userManager.FindByIdAsync(targetUserId);
+            var targetUser = await _identityService.FindByIdAsync(targetUserId);
             if (targetUser == null)
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = Strings.Messages.NotFound };
             }
 
-            // Kiểm tra đã là bạn bè chưa
-            var isFriend = await _context.UserRelationships.AnyAsync(r =>
-                ((r.SourceUserId == currentUserId && r.TargetUserId == targetUserId) ||
-                 (r.SourceUserId == targetUserId && r.TargetUserId == currentUserId)) &&
-                r.Type == RelationshipType.Friend && r.Status == RelationshipStatus.Accepted);
+            if (await _relationshipRepository.IsBlockedAsync(currentUserId, targetUserId))
+            {
+                return new RelationshipActionResponse { IsSuccess = false, Message = "Cannot send friend request to this user." };
+            }
 
-            if (isFriend)
+            if (await _relationshipRepository.IsFriendAsync(currentUserId, targetUserId))
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = "You are already friends with this user." };
             }
 
-            // Kiểm tra đã có lời mời kết bạn chưa
-            var existingRequest = await _context.UserRelationships.FirstOrDefaultAsync(r =>
-                r.SourceUserId == currentUserId && r.TargetUserId == targetUserId &&
-                r.Type == RelationshipType.FriendRequest && r.Status == RelationshipStatus.Pending);
+            var existingRequest = await _relationshipRepository.GetDirectRelationshipAsync(
+                currentUserId, targetUserId, RelationshipType.FriendRequest, RelationshipStatus.Pending);
 
             if (existingRequest != null)
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = "Friend request already sent." };
+            }
+
+            var incomingRequest = await _relationshipRepository.GetDirectRelationshipAsync(
+                targetUserId, currentUserId, RelationshipType.FriendRequest, RelationshipStatus.Pending);
+
+            if (incomingRequest != null)
+            {
+                return new RelationshipActionResponse { IsSuccess = false, Message = "This user has already sent you a friend request." };
             }
 
             var request = new UserRelationship
@@ -160,8 +164,8 @@ namespace SL.Services.Services
                 CreatedBy = currentUserId
             };
 
-            _context.UserRelationships.Add(request);
-            await _context.SaveChangesAsync();
+            await _relationshipRepository.AddAsync(request);
+            await _unitOfWork.SaveChangesAsync();
 
             return new RelationshipActionResponse
             {
@@ -174,21 +178,20 @@ namespace SL.Services.Services
 
         public async Task<RelationshipActionResponse> AcceptFriendRequestAsync(long requestId)
         {
-            var currentUserId = GlobalUserId;
-            var request = await _context.UserRelationships.FindAsync(requestId);
+            var currentUserId = _currentUser.UserId;
+            var request = await _relationshipRepository.GetByIdAsync(requestId);
 
             if (request == null || request.TargetUserId != currentUserId || request.Type != RelationshipType.FriendRequest)
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = "Friend request not found or unauthorized." };
             }
 
-            // Chuyển quan hệ thành Friend
             request.Type = RelationshipType.Friend;
             request.Status = RelationshipStatus.Accepted;
             request.UpdatedDate = DateTime.UtcNow;
             request.UpdatedBy = currentUserId;
 
-            await _context.SaveChangesAsync();
+            await _unitOfWork.SaveChangesAsync();
 
             return new RelationshipActionResponse
             {
@@ -201,16 +204,16 @@ namespace SL.Services.Services
 
         public async Task<RelationshipActionResponse> DeclineFriendRequestAsync(long requestId)
         {
-            var currentUserId = GlobalUserId;
-            var request = await _context.UserRelationships.FindAsync(requestId);
+            var currentUserId = _currentUser.UserId;
+            var request = await _relationshipRepository.GetByIdAsync(requestId);
 
             if (request == null || request.TargetUserId != currentUserId || request.Type != RelationshipType.FriendRequest)
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = "Friend request not found or unauthorized." };
             }
 
-            _context.UserRelationships.Remove(request);
-            await _context.SaveChangesAsync();
+            _relationshipRepository.Remove(request);
+            await _unitOfWork.SaveChangesAsync();
 
             return new RelationshipActionResponse
             {
@@ -221,19 +224,22 @@ namespace SL.Services.Services
 
         public async Task<RelationshipActionResponse> UnfriendAsync(string targetUserId)
         {
-            var currentUserId = GlobalUserId;
-            var friendRel = await _context.UserRelationships.FirstOrDefaultAsync(r =>
-                ((r.SourceUserId == currentUserId && r.TargetUserId == targetUserId) ||
-                 (r.SourceUserId == targetUserId && r.TargetUserId == currentUserId)) &&
-                r.Type == RelationshipType.Friend);
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new RelationshipActionResponse { IsSuccess = false, Message = Strings.Messages.UserNotAuthenticated };
+            }
+
+            var friendRel = await _relationshipRepository.GetMutualRelationshipAsync(
+                currentUserId, targetUserId, RelationshipType.Friend);
 
             if (friendRel == null)
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = "Not friends with this user." };
             }
 
-            _context.UserRelationships.Remove(friendRel);
-            await _context.SaveChangesAsync();
+            _relationshipRepository.Remove(friendRel);
+            await _unitOfWork.SaveChangesAsync();
 
             return new RelationshipActionResponse
             {
@@ -244,128 +250,97 @@ namespace SL.Services.Services
 
         public async Task<RelationshipActionResponse> ToggleBlockAsync(string targetUserId)
         {
-            var currentUserId = GlobalUserId;
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new RelationshipActionResponse { IsSuccess = false, Message = Strings.Messages.UserNotAuthenticated };
+            }
+
             if (currentUserId == targetUserId)
             {
                 return new RelationshipActionResponse { IsSuccess = false, Message = "Cannot block yourself." };
             }
 
-            var blockRel = await _context.UserRelationships.FirstOrDefaultAsync(r =>
-                r.SourceUserId == currentUserId && r.TargetUserId == targetUserId && r.Type == RelationshipType.Block);
+            var blockRel = await _relationshipRepository.GetDirectRelationshipAsync(
+                currentUserId, targetUserId, RelationshipType.Block);
 
             if (blockRel != null)
             {
-                _context.UserRelationships.Remove(blockRel);
-                await _context.SaveChangesAsync();
+                _relationshipRepository.Remove(blockRel);
+                await _unitOfWork.SaveChangesAsync();
                 return new RelationshipActionResponse { IsSuccess = true, Message = "User unblocked successfully." };
             }
-            else
+
+            var allOldRelations = await _relationshipRepository.GetAllBetweenUsersAsync(currentUserId, targetUserId);
+            foreach (var oldRel in allOldRelations.Where(r => r.Type == RelationshipType.Follow))
             {
-                // Xóa mọi quan hệ follow / friend trước đó nếu block
-                var allOldRelations = await _context.UserRelationships.Where(r =>
-                    (r.SourceUserId == currentUserId && r.TargetUserId == targetUserId) ||
-                    (r.SourceUserId == targetUserId && r.TargetUserId == currentUserId)).ToListAsync();
-
-                _context.UserRelationships.RemoveRange(allOldRelations);
-
-                _context.UserRelationships.Add(new UserRelationship
-                {
-                    SourceUserId = currentUserId,
-                    TargetUserId = targetUserId,
-                    Type = RelationshipType.Block,
-                    Status = RelationshipStatus.Accepted,
-                    CreatedDate = DateTime.UtcNow,
-                    CreatedBy = currentUserId
-                });
-
-                await _context.SaveChangesAsync();
-                return new RelationshipActionResponse { IsSuccess = true, Message = "User blocked successfully." };
+                await _identityService.UpdateFollowCountersAsync(oldRel.SourceUserId, oldRel.TargetUserId, -1);
             }
+
+            _relationshipRepository.RemoveRange(allOldRelations);
+
+            await _relationshipRepository.AddAsync(new UserRelationship
+            {
+                SourceUserId = currentUserId,
+                TargetUserId = targetUserId,
+                Type = RelationshipType.Block,
+                Status = RelationshipStatus.Accepted,
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = currentUserId
+            });
+
+            await _unitOfWork.SaveChangesAsync();
+            return new RelationshipActionResponse { IsSuccess = true, Message = "User blocked successfully." };
         }
 
         public async Task<PaginationModel<UserSummaryVModel>> GetFollowersAsync(string userId, RelationshipFilterVModel filter)
         {
-            var query = _context.UserRelationships
-                .AsNoTracking()
-                .Where(r => r.TargetUserId == userId && r.Type == RelationshipType.Follow)
-                .Select(r => r.SourceUser);
-
-            return await PaginateUsersAsync(query, filter);
+            var (total, users) = await _relationshipRepository.GetFollowersAsync(userId, filter);
+            return new PaginationModel<UserSummaryVModel>
+            {
+                TotalRecords = total,
+                Records = users.Select(u => UserMappings.EntityToSummary(u)).ToList()
+            };
         }
 
         public async Task<PaginationModel<UserSummaryVModel>> GetFollowingAsync(string userId, RelationshipFilterVModel filter)
         {
-            var query = _context.UserRelationships
-                .AsNoTracking()
-                .Where(r => r.SourceUserId == userId && r.Type == RelationshipType.Follow)
-                .Select(r => r.TargetUser);
-
-            return await PaginateUsersAsync(query, filter);
+            var (total, users) = await _relationshipRepository.GetFollowingAsync(userId, filter);
+            return new PaginationModel<UserSummaryVModel>
+            {
+                TotalRecords = total,
+                Records = users.Select(u => UserMappings.EntityToSummary(u)).ToList()
+            };
         }
 
         public async Task<PaginationModel<UserSummaryVModel>> GetFriendsAsync(string userId, RelationshipFilterVModel filter)
         {
-            var friendsSource = _context.UserRelationships
-                .AsNoTracking()
-                .Where(r => r.TargetUserId == userId && r.Type == RelationshipType.Friend && r.Status == RelationshipStatus.Accepted)
-                .Select(r => r.SourceUser);
-
-            var friendsTarget = _context.UserRelationships
-                .AsNoTracking()
-                .Where(r => r.SourceUserId == userId && r.Type == RelationshipType.Friend && r.Status == RelationshipStatus.Accepted)
-                .Select(r => r.TargetUser);
-
-            var query = friendsSource.Union(friendsTarget);
-
-            return await PaginateUsersAsync(query, filter);
+            var (total, users) = await _relationshipRepository.GetFriendsAsync(userId, filter);
+            return new PaginationModel<UserSummaryVModel>
+            {
+                TotalRecords = total,
+                Records = users.Select(u => UserMappings.EntityToSummary(u, isFriend: true)).ToList()
+            };
         }
 
         public async Task<List<FriendRequestItemVModel>> GetPendingFriendRequestsAsync()
         {
-            var currentUserId = GlobalUserId;
-            return await _context.UserRelationships
-                .AsNoTracking()
-                .Where(r => r.TargetUserId == currentUserId && r.Type == RelationshipType.FriendRequest && r.Status == RelationshipStatus.Pending)
-                .OrderByDescending(r => r.CreatedDate)
-                .Select(r => new FriendRequestItemVModel
-                {
-                    RequestId = r.Id,
-                    SenderId = r.SourceUserId,
-                    SenderUserName = r.SourceUser.UserName,
-                    SenderFullName = r.SourceUser.FullName,
-                    SenderAvatarUrl = r.SourceUser.AvatarUrl,
-                    CreatedDate = r.CreatedDate
-                })
-                .ToListAsync();
-        }
-
-        private async Task<PaginationModel<UserSummaryVModel>> PaginateUsersAsync(IQueryable<AspNetUsers> query, RelationshipFilterVModel filter)
-        {
-            var total = await query.CountAsync();
-            var page = Math.Max(1, filter.PageNumber);
-            var size = Math.Clamp(filter.PageSize, 1, 100);
-
-            var users = await query
-                .OrderByDescending(u => u.CreatedDate)
-                .Skip((page - 1) * size)
-                .Take(size)
-                .Select(u => new UserSummaryVModel
-                {
-                    Id = u.Id,
-                    UserName = u.UserName,
-                    FullName = u.FullName,
-                    AvatarUrl = u.AvatarUrl,
-                    Bio = u.Bio,
-                    IsVerified = u.IsVerified
-                })
-                .ToListAsync();
-
-            return new PaginationModel<UserSummaryVModel>
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
             {
-                TotalRecords = total,
-                Records = users
-            };
+                return new List<FriendRequestItemVModel>();
+            }
+
+            var records = await _relationshipRepository.GetPendingFriendRequestsAsync(currentUserId);
+            return records.Select(r => new FriendRequestItemVModel
+            {
+                RequestId = r.RequestId,
+                SenderId = r.SenderId,
+                SenderUserName = r.SenderUserName,
+                SenderFullName = r.SenderFullName,
+                SenderAvatarUrl = r.SenderAvatarUrl,
+                CreatedDate = r.CreatedDate
+            }).ToList();
         }
     }
 }
-
