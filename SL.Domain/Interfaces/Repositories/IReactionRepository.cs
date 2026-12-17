@@ -9,6 +9,7 @@ namespace SL.Domain.Interfaces.Repositories
     {
         Task<Reaction?> GetUserReactionAsync(string userId, ReactionTargetType targetType, long targetId);
         Task<List<ReactionWithUser>> GetPostReactionsWithUsersAsync(long postId);
+        Task<List<ReactionType>> GetTopReactionTypesAsync(long postId, int take = 3);
         Task AddAsync(Reaction reaction);
         void Remove(Reaction reaction);
     }

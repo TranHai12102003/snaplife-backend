@@ -57,6 +57,7 @@ namespace SL.Services.Services
                     _reactionRepository.Remove(existingReaction);
                     if (post.LikeCount > 0) post.LikeCount--;
                     await _unitOfWork.SaveChangesAsync();
+                    var topAfterRemove = await _reactionRepository.GetTopReactionTypesAsync(postId);
 
                     return new ReactionActionResponse
                     {
@@ -64,6 +65,7 @@ namespace SL.Services.Services
                         IsReacted = false,
                         CurrentReaction = null,
                         TotalReactions = post.LikeCount,
+                        TopReactions = topAfterRemove,
                         Message = "Reaction removed."
                     };
                 }
@@ -73,6 +75,7 @@ namespace SL.Services.Services
                     existingReaction.UpdatedDate = DateTime.UtcNow;
                     existingReaction.UpdatedBy = currentUserId;
                     await _unitOfWork.SaveChangesAsync();
+                    var topAfterUpdate = await _reactionRepository.GetTopReactionTypesAsync(postId);
 
                     return new ReactionActionResponse
                     {
@@ -80,6 +83,7 @@ namespace SL.Services.Services
                         IsReacted = true,
                         CurrentReaction = request.Type,
                         TotalReactions = post.LikeCount,
+                        TopReactions = topAfterUpdate,
                         Message = "Reaction updated."
                     };
                 }
@@ -115,6 +119,7 @@ namespace SL.Services.Services
             }
 
             await _unitOfWork.SaveChangesAsync();
+            var topAfterAdd = await _reactionRepository.GetTopReactionTypesAsync(postId);
 
             return new ReactionActionResponse
             {
@@ -122,6 +127,7 @@ namespace SL.Services.Services
                 IsReacted = true,
                 CurrentReaction = request.Type,
                 TotalReactions = post.LikeCount,
+                TopReactions = topAfterAdd,
                 Message = "Reaction added."
             };
         }

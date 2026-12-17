@@ -5,6 +5,8 @@ namespace SL.Domain.Interfaces.Repositories
 {
     public interface IUserQueryRepository
     {
-        Task<(long TotalRecords, List<AppUser> Users)> SearchUsersAsync(UserSearchFilterVModel filter);
+        Task<(long TotalRecords, List<AppUser> Users)> SearchUsersAsync(
+            UserSearchFilterVModel filter,
+            IReadOnlyCollection<string>? excludeUserIds = null);
     }
 }

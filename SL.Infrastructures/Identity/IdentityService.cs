@@ -115,6 +115,7 @@ namespace SL.Infrastructures.Identity
 
             entity.FirstName = user.FirstName;
             entity.LastName = user.LastName;
+            entity.AvatarUrl = user.AvatarUrl;
             entity.Bio = user.Bio;
             entity.Address = user.Address;
             entity.Sex = user.Sex;

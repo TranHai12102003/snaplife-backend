@@ -41,6 +41,7 @@ namespace SL.Domain.VModels.User
     {
         public string? FirstName { get; set; }
         public string? LastName { get; set; }
+        public string? AvatarUrl { get; set; }
         public string? Bio { get; set; }
         public string? Address { get; set; }
         public bool? Sex { get; set; }
@@ -65,6 +66,7 @@ namespace SL.Domain.VModels.User
         public bool IsVerified { get; set; }
         public bool IsFollowing { get; set; }
         public bool IsFriend { get; set; }
+        public bool HasSentFriendRequest { get; set; }
     }
 }
 
