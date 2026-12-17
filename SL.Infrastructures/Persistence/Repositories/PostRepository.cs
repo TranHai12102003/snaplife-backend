@@ -66,8 +66,7 @@ namespace SL.Infrastructures.Persistence.Repositories
                     .ThenInclude(pm => pm.File)
                 .Include(p => p.PostHashtags)
                     .ThenInclude(ph => ph.Hashtag)
-                .OrderByDescending(p => p.IsPinned)
-                .ThenByDescending(p => p.CreatedDate)
+                .OrderByDescending(p => p.CreatedDate)
                 .Skip((filter.PageNumber - 1) * filter.PageSize)
                 .Take(filter.PageSize)
                 .ToListAsync();
