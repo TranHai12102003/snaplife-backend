@@ -104,6 +104,7 @@ namespace SL.Services.Services
 
             if (request.FirstName != null) user.FirstName = request.FirstName.Trim();
             if (request.LastName != null) user.LastName = request.LastName.Trim();
+            if (request.AvatarUrl != null) user.AvatarUrl = request.AvatarUrl.Trim();
             if (request.Bio != null) user.Bio = request.Bio.Trim();
             if (request.Address != null) user.Address = request.Address.Trim();
             if (request.Sex.HasValue) user.Sex = request.Sex.Value;
@@ -124,15 +125,34 @@ namespace SL.Services.Services
 
         public async Task<PaginationModel<UserSummaryVModel>> SearchUsersAsync(UserSearchFilterVModel filter)
         {
-            var (total, users) = await _userQueryRepository.SearchUsersAsync(filter);
-
             var currentUserId = _currentUser.UserId;
-            var followings = !string.IsNullOrEmpty(currentUserId)
-                ? await _relationshipRepository.GetFollowingIdsAsync(currentUserId)
-                : new HashSet<string>();
+            var excludeIds = new HashSet<string>();
+            var followings = new HashSet<string>();
+            var friendIds = new HashSet<string>();
+            var sentRequestIds = new HashSet<string>();
+
+            if (!string.IsNullOrEmpty(currentUserId))
+            {
+                excludeIds.Add(currentUserId);
+                var blockedIds = await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId);
+                foreach (var blockedId in blockedIds)
+                {
+                    excludeIds.Add(blockedId);
+                }
+
+                followings = await _relationshipRepository.GetFollowingIdsAsync(currentUserId);
+                friendIds = (await _relationshipRepository.GetFriendIdsAsync(currentUserId)).ToHashSet();
+                sentRequestIds = await _relationshipRepository.GetSentFriendRequestIdsAsync(currentUserId);
+            }
+
+            var (total, users) = await _userQueryRepository.SearchUsersAsync(filter, excludeIds);
 
             var summaries = users
-                .Select(u => UserMappings.EntityToSummary(u, isFollowing: followings.Contains(u.Id)))
+                .Select(u => UserMappings.EntityToSummary(
+                    u,
+                    isFriend: friendIds.Contains(u.Id),
+                    isFollowing: followings.Contains(u.Id),
+                    hasSentFriendRequest: sentRequestIds.Contains(u.Id)))
                 .ToList();
 
             return new PaginationModel<UserSummaryVModel>

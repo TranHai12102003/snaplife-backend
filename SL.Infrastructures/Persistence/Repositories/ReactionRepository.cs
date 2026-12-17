@@ -39,6 +39,20 @@ namespace SL.Infrastructures.Persistence.Repositories
             return rows.Select(x => new ReactionWithUser(x.Reaction, x.User?.ToAppUser())).ToList();
         }
 
+        public Task<List<ReactionType>> GetTopReactionTypesAsync(long postId, int take = 3)
+        {
+            return _context.Reactions
+                .AsNoTracking()
+                .Where(r => r.TargetType == ReactionTargetType.Post
+                         && r.TargetId == postId
+                         && r.IsActive == true)
+                .GroupBy(r => r.Type)
+                .OrderByDescending(g => g.Count())
+                .Select(g => g.Key)
+                .Take(take)
+                .ToListAsync();
+        }
+
         public async Task AddAsync(Reaction reaction)
         {
             await _context.Reactions.AddAsync(reaction);

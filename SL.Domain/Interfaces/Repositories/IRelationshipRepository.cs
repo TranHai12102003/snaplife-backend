@@ -21,6 +21,7 @@ namespace SL.Domain.Interfaces.Repositories
         Task<List<string>> GetFriendIdsAsync(string userId);
         Task<List<string>> GetBlockedUserIdsAsync(string userId);
         Task<HashSet<string>> GetFollowingIdsAsync(string userId);
+        Task<HashSet<string>> GetSentFriendRequestIdsAsync(string userId);
         Task<bool> IsFriendAsync(string userId1, string userId2);
         Task<bool> IsBlockedAsync(string userId1, string userId2);
         Task<int> CountFriendsAsync(string userId);

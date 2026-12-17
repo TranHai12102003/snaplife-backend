@@ -15,9 +15,16 @@ namespace SL.Infrastructures.Persistence.Repositories
             _context = context;
         }
 
-        public async Task<(long TotalRecords, List<AppUser> Users)> SearchUsersAsync(UserSearchFilterVModel filter)
+        public async Task<(long TotalRecords, List<AppUser> Users)> SearchUsersAsync(
+            UserSearchFilterVModel filter,
+            IReadOnlyCollection<string>? excludeUserIds = null)
         {
             var query = _context.Users.AsNoTracking().Where(u => u.IsActive == true);
+
+            if (excludeUserIds != null && excludeUserIds.Count > 0)
+            {
+                query = query.Where(u => !excludeUserIds.Contains(u.Id));
+            }
 
             if (!string.IsNullOrWhiteSpace(filter.Keyword))
             {

@@ -9,6 +9,7 @@ namespace SL.Domain.VModels.Reaction
         public bool IsReacted { get; set; }
         public ReactionType? CurrentReaction { get; set; }
         public int TotalReactions { get; set; }
+        public List<ReactionType> TopReactions { get; set; } = new();
     }
 }
 

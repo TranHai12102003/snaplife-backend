@@ -5,7 +5,11 @@ namespace SL.Services.Mappings
 {
     public static class UserMappings
     {
-        public static UserSummaryVModel EntityToSummary(AppUser entity, bool isFriend = false, bool isFollowing = false)
+        public static UserSummaryVModel EntityToSummary(
+            AppUser entity,
+            bool isFriend = false,
+            bool isFollowing = false,
+            bool hasSentFriendRequest = false)
         {
             return new UserSummaryVModel
             {
@@ -16,7 +20,8 @@ namespace SL.Services.Mappings
                 Bio = entity.Bio,
                 IsVerified = entity.IsVerified,
                 IsFriend = isFriend,
-                IsFollowing = isFollowing
+                IsFollowing = isFollowing,
+                HasSentFriendRequest = hasSentFriendRequest
             };
         }
 

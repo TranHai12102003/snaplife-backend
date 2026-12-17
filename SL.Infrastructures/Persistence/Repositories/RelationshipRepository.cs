@@ -110,6 +110,22 @@ namespace SL.Infrastructures.Persistence.Repositories
             return ids.ToHashSet();
         }
 
+        public async Task<HashSet<string>> GetSentFriendRequestIdsAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return new HashSet<string>();
+
+            var ids = await _context.UserRelationships
+                .AsNoTracking()
+                .Where(r => r.SourceUserId == userId
+                         && r.Type == RelationshipType.FriendRequest
+                         && r.Status == RelationshipStatus.Pending
+                         && r.IsActive == true)
+                .Select(r => r.TargetUserId)
+                .ToListAsync();
+
+            return ids.ToHashSet();
+        }
+
         public Task<bool> IsFriendAsync(string userId1, string userId2)
         {
             if (string.IsNullOrEmpty(userId1) || string.IsNullOrEmpty(userId2) || userId1 == userId2)

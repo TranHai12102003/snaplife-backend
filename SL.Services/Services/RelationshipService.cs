@@ -146,12 +146,25 @@ namespace SL.Services.Services
                 return new RelationshipActionResponse { IsSuccess = false, Message = "Friend request already sent." };
             }
 
+            // Nếu đối phương đã gửi lời mời trước đó -> Tự động chấp nhận thành bạn bè
             var incomingRequest = await _relationshipRepository.GetDirectRelationshipAsync(
                 targetUserId, currentUserId, RelationshipType.FriendRequest, RelationshipStatus.Pending);
 
             if (incomingRequest != null)
             {
-                return new RelationshipActionResponse { IsSuccess = false, Message = "This user has already sent you a friend request." };
+                incomingRequest.Type = RelationshipType.Friend;
+                incomingRequest.Status = RelationshipStatus.Accepted;
+                incomingRequest.UpdatedDate = DateTime.UtcNow;
+                incomingRequest.UpdatedBy = currentUserId;
+                await _unitOfWork.SaveChangesAsync();
+
+                return new RelationshipActionResponse
+                {
+                    IsSuccess = true,
+                    Message = "Friend request accepted automatically.",
+                    Type = RelationshipType.Friend,
+                    Status = RelationshipStatus.Accepted
+                };
             }
 
             var request = new UserRelationship
