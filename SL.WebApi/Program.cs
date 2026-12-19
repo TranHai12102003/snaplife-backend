@@ -1,10 +1,13 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Ultilities;
 using SL.Domain.Configurations;
 using SL.Infrastructures;
+using SL.Infrastructures.EntityFramework.SeedData;
+using SL.Infrastructures.Identity;
 using SL.Services;
 using SL.WebApi.Middleware;
 using System.Text;
@@ -110,6 +113,13 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMemoryCache();
 
 var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<AspNetRoles>>();
+    await PermissionRoleSeeder.SeedAsync(roleManager);
+}
 
 app.UseMiddleware<ErrorHandlerMiddleware>();
 

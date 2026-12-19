@@ -4,6 +4,7 @@ namespace SL.Domain.Common.Models
     {
         public bool IsSuccess { get; set; } = false;
         public string? Message { get; set; }
+        public string? ErrorCode { get; set; }
         public dynamic? Data { get; set; }
     }
 
@@ -39,6 +40,13 @@ namespace SL.Domain.Common.Models
         {
             IsSuccess = false;
             Message = message;
+        }
+
+        public ErrorResponseResult(string? message, string? errorCode)
+        {
+            IsSuccess = false;
+            Message = message;
+            ErrorCode = errorCode;
         }
     }
 }

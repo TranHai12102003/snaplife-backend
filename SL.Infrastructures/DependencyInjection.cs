@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SL.Domain.Configurations;
+using SL.Domain.Engine;
 using SL.Domain.Interfaces.Repositories;
 using SL.Domain.Interfaces.Services;
+using SL.Domain.Security;
 using SL.Infrastructures.EntityFramework;
 using SL.Infrastructures.Identity;
 using SL.Infrastructures.Persistence;
@@ -38,9 +40,11 @@ namespace SL.Infrastructures
 
             // Settings
             services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
+            services.Configure<BinaryPermissionOptions>(configuration.GetSection(BinaryPermissionOptions.SectionName));
 
             // Http Context & Security Adapters
             services.AddHttpContextAccessor();
+            services.AddSingleton<IPermissionMaskEngine, PermissionMaskEngine>();
             services.AddScoped<ICurrentUserService, CurrentUserService>();
             services.AddSingleton<ITokenService, JwtTokenService>();
             services.AddScoped<IIdentityService, IdentityService>();
