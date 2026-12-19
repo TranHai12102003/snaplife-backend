@@ -1,11 +1,13 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SL.Domain.Common.Constants;
 using SL.Domain.Configurations;
 using SL.Domain.Interfaces.Services;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
+using SL.Domain.Security;
 
 namespace SL.Infrastructures.Security
 {
@@ -20,10 +22,25 @@ namespace SL.Infrastructures.Security
 
         public string GenerateAccessToken(string userId, string? email, string? userName, IList<string>? roles = null)
         {
+            return GenerateBinaryAccessToken(userId, email, userName, roles, permissionPayload: null, permissionVersion: null).Token;
+        }
+
+        public GeneratedAccessToken GenerateBinaryAccessToken(
+            string userId,
+            string? email,
+            string? userName,
+            IList<string>? roles,
+            BinaryPermissionClaimPayload? permissionPayload,
+            string? permissionVersion)
+        {
+            var jti = Guid.NewGuid().ToString("N");
+            var expiresAtUtc = DateTime.UtcNow.AddMinutes(_jwtSettings.ExpiryMinutes);
+
             var claims = new List<Claim>
             {
                 new(JwtRegisteredClaimNames.Sub, userId),
-                new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                new(JwtRegisteredClaimNames.Jti, jti),
+                new(PermissionConstants.JwtClaimTypes.UserId, userId),
                 new(Strings.JwtClaims.Id, userId),
                 new(ClaimTypes.NameIdentifier, userId),
                 new(Strings.JwtClaims.Name, userName ?? string.Empty),
@@ -39,6 +56,19 @@ namespace SL.Infrastructures.Security
                 }
             }
 
+            if (permissionPayload != null)
+            {
+                var serialized = BinaryPermissionClaimSerializer.Serialize(
+                    permissionPayload.Roles,
+                    permissionPayload.Direct);
+                claims.Add(new Claim(PermissionConstants.JwtClaimTypes.BinaryPermissions, serialized));
+            }
+
+            if (!string.IsNullOrWhiteSpace(permissionVersion))
+            {
+                claims.Add(new Claim(PermissionConstants.JwtClaimTypes.PermissionVersion, permissionVersion));
+            }
+
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Key));
             var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
@@ -46,10 +76,22 @@ namespace SL.Infrastructures.Security
                 issuer: _jwtSettings.Issuer,
                 audience: _jwtSettings.Audience,
                 claims: claims,
-                expires: DateTime.UtcNow.AddMinutes(_jwtSettings.ExpiryMinutes),
+                expires: expiresAtUtc,
                 signingCredentials: credentials);
 
-            return new JwtSecurityTokenHandler().WriteToken(token);
+            return new GeneratedAccessToken(
+                new JwtSecurityTokenHandler().WriteToken(token),
+                jti,
+                expiresAtUtc);
+        }
+
+        public string GenerateRefreshToken()
+        {
+            var randomBytes = RandomNumberGenerator.GetBytes(64);
+            return Convert.ToBase64String(randomBytes)
+                .Replace('+', '-')
+                .Replace('/', '_')
+                .TrimEnd('=');
         }
     }
 }

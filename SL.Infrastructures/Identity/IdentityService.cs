@@ -1,7 +1,12 @@
+using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using SL.Domain.Common.Constants;
+using SL.Domain.Common.Models;
 using SL.Domain.Entities;
 using SL.Domain.Interfaces.Services;
+using SL.Domain.VModels.Permission;
 using SL.Infrastructures.EntityFramework;
 
 namespace SL.Infrastructures.Identity
@@ -182,6 +187,388 @@ namespace SL.Infrastructures.Identity
             {
                 targetUser.FollowersCount = Math.Max(0, targetUser.FollowersCount + delta);
             }
+        }
+
+        // ==================== Role & Binary Permission Operations (Phase BP-2) ====================
+
+        public async Task<List<AppRoleInfo>> GetAllRolesAsync(CancellationToken ct = default)
+        {
+            var roles = await _context.Roles
+                .AsNoTracking()
+                .OrderBy(r => r.Name)
+                .ToListAsync(ct);
+
+            var roleCounts = await _context.UserRoles
+                .AsNoTracking()
+                .GroupBy(ur => ur.RoleId)
+                .Select(g => new { RoleId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.RoleId, x => x.Count, ct);
+
+            return roles.Select(r => new AppRoleInfo(
+                r.Id,
+                r.Name ?? string.Empty,
+                r.Description,
+                r.IsActive != false,
+                roleCounts.GetValueOrDefault(r.Id, 0))).ToList();
+        }
+
+        public async Task<AppRoleInfo?> FindRoleByIdAsync(string roleId, CancellationToken ct = default)
+        {
+            var role = await _roleManager.FindByIdAsync(roleId);
+            if (role == null) return null;
+
+            var count = await _context.UserRoles.CountAsync(ur => ur.RoleId == role.Id, ct);
+            return new AppRoleInfo(role.Id, role.Name ?? string.Empty, role.Description, role.IsActive != false, count);
+        }
+
+        public async Task<AppRoleInfo?> FindRoleByNameAsync(string roleName, CancellationToken ct = default)
+        {
+            var role = await _roleManager.FindByNameAsync(roleName);
+            if (role == null) return null;
+
+            var count = await _context.UserRoles.CountAsync(ur => ur.RoleId == role.Id, ct);
+            return new AppRoleInfo(role.Id, role.Name ?? string.Empty, role.Description, role.IsActive != false, count);
+        }
+
+        public async Task<(IdentityOperationResult Result, AppRoleInfo? Role)> CreateRoleAsync(
+            string name,
+            string? description,
+            bool isActive,
+            string? createdBy,
+            CancellationToken ct = default)
+        {
+            var entity = new AspNetRoles
+            {
+                Name = name.Trim(),
+                NormalizedName = name.Trim().ToUpperInvariant(),
+                Description = description?.Trim(),
+                IsActive = isActive,
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = createdBy
+            };
+
+            var createResult = await _roleManager.CreateAsync(entity);
+            if (!createResult.Succeeded)
+            {
+                return (
+                    IdentityOperationResult.Failure(createResult.Errors.Select(e => e.Description).ToArray()),
+                    null);
+            }
+
+            return (
+                IdentityOperationResult.Success(),
+                new AppRoleInfo(entity.Id, entity.Name ?? string.Empty, entity.Description, entity.IsActive != false, 0));
+        }
+
+        public async Task<(IdentityOperationResult Result, AppRoleInfo? Role)> UpdateRoleAsync(
+            string roleId,
+            string name,
+            string? description,
+            bool isActive,
+            string? updatedBy,
+            CancellationToken ct = default)
+        {
+            var entity = await _roleManager.FindByIdAsync(roleId);
+            if (entity == null)
+            {
+                return (IdentityOperationResult.Failure("Role not found."), null);
+            }
+
+            entity.Name = name.Trim();
+            entity.NormalizedName = name.Trim().ToUpperInvariant();
+            entity.Description = description?.Trim();
+            entity.IsActive = isActive;
+            entity.UpdatedDate = DateTime.UtcNow;
+            entity.UpdatedBy = updatedBy;
+
+            var updateResult = await _roleManager.UpdateAsync(entity);
+            if (!updateResult.Succeeded)
+            {
+                return (
+                    IdentityOperationResult.Failure(updateResult.Errors.Select(e => e.Description).ToArray()),
+                    null);
+            }
+
+            var count = await _context.UserRoles.CountAsync(ur => ur.RoleId == entity.Id, ct);
+            return (
+                IdentityOperationResult.Success(),
+                new AppRoleInfo(entity.Id, entity.Name ?? string.Empty, entity.Description, entity.IsActive != false, count));
+        }
+
+        public async Task<IdentityOperationResult> DeleteRoleAsync(string roleId, CancellationToken ct = default)
+        {
+            var entity = await _roleManager.FindByIdAsync(roleId);
+            if (entity == null)
+            {
+                return IdentityOperationResult.Failure("Role not found.");
+            }
+
+            var deleteResult = await _roleManager.DeleteAsync(entity);
+            return deleteResult.Succeeded
+                ? IdentityOperationResult.Success()
+                : IdentityOperationResult.Failure(deleteResult.Errors.Select(e => e.Description).ToArray());
+        }
+
+        public async Task<IReadOnlyList<IdentityClaimItem>> GetRoleClaimsAsync(string roleId, CancellationToken ct = default)
+        {
+            var role = await _roleManager.FindByIdAsync(roleId);
+            if (role == null) return Array.Empty<IdentityClaimItem>();
+
+            var claims = await _roleManager.GetClaimsAsync(role);
+            return claims.Select(c => new IdentityClaimItem(c.Type, c.Value)).ToList();
+        }
+
+        public async Task<IdentityOperationResult> ReplaceRolePermissionClaimsAsync(
+            string roleId,
+            Dictionary<string, long> functionMasks,
+            CancellationToken ct = default)
+        {
+            var role = await _roleManager.FindByIdAsync(roleId);
+            if (role == null)
+            {
+                return IdentityOperationResult.Failure("Role not found.");
+            }
+
+            var existingClaims = await _roleManager.GetClaimsAsync(role);
+            foreach (var claim in existingClaims)
+            {
+                if (PermissionConstants.TryExtractFunctionId(claim.Type, out var fnId) &&
+                    functionMasks.ContainsKey(fnId))
+                {
+                    await _roleManager.RemoveClaimAsync(role, claim);
+                }
+            }
+
+            foreach (var (functionId, mask) in functionMasks)
+            {
+                if (mask > 0)
+                {
+                    var addResult = await _roleManager.AddClaimAsync(
+                        role,
+                        new Claim(PermissionConstants.BuildClaimType(functionId), mask.ToString(CultureInfo.InvariantCulture)));
+                    if (!addResult.Succeeded)
+                    {
+                        return IdentityOperationResult.Failure(addResult.Errors.Select(e => e.Description).ToArray());
+                    }
+                }
+            }
+
+            return IdentityOperationResult.Success();
+        }
+
+        public async Task<IReadOnlyList<IdentityClaimItem>> GetUserClaimsAsync(string userId, CancellationToken ct = default)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null) return Array.Empty<IdentityClaimItem>();
+
+            var claims = await _userManager.GetClaimsAsync(user);
+            return claims.Select(c => new IdentityClaimItem(c.Type, c.Value)).ToList();
+        }
+
+        public async Task<IdentityOperationResult> ReplaceUserPermissionClaimsAsync(
+            string userId,
+            Dictionary<string, long> functionMasks,
+            CancellationToken ct = default)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                return IdentityOperationResult.Failure("User not found.");
+            }
+
+            var existingClaims = await _userManager.GetClaimsAsync(user);
+            var claimsToRemove = existingClaims
+                .Where(c => PermissionConstants.TryExtractFunctionId(c.Type, out var fnId) && functionMasks.ContainsKey(fnId))
+                .ToList();
+
+            if (claimsToRemove.Count > 0)
+            {
+                var removeResult = await _userManager.RemoveClaimsAsync(user, claimsToRemove);
+                if (!removeResult.Succeeded)
+                {
+                    return IdentityOperationResult.Failure(removeResult.Errors.Select(e => e.Description).ToArray());
+                }
+            }
+
+            var claimsToAdd = functionMasks
+                .Where(kv => kv.Value > 0)
+                .Select(kv => new Claim(
+                    PermissionConstants.BuildClaimType(kv.Key),
+                    kv.Value.ToString(CultureInfo.InvariantCulture)))
+                .ToList();
+
+            if (claimsToAdd.Count > 0)
+            {
+                var addResult = await _userManager.AddClaimsAsync(user, claimsToAdd);
+                if (!addResult.Succeeded)
+                {
+                    return IdentityOperationResult.Failure(addResult.Errors.Select(e => e.Description).ToArray());
+                }
+            }
+
+            return IdentityOperationResult.Success();
+        }
+
+        public async Task<IdentityOperationResult> SetUserRolesAsync(
+            string userId,
+            IEnumerable<string> roleNames,
+            CancellationToken ct = default)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                return IdentityOperationResult.Failure("User not found.");
+            }
+
+            var targetRoles = roleNames
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(r => r.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var currentRoles = await _userManager.GetRolesAsync(user);
+            var toRemove = currentRoles.Except(targetRoles, StringComparer.OrdinalIgnoreCase).ToList();
+            var toAdd = targetRoles.Except(currentRoles, StringComparer.OrdinalIgnoreCase).ToList();
+
+            if (toRemove.Count > 0)
+            {
+                var removeResult = await _userManager.RemoveFromRolesAsync(user, toRemove);
+                if (!removeResult.Succeeded)
+                {
+                    return IdentityOperationResult.Failure(removeResult.Errors.Select(e => e.Description).ToArray());
+                }
+            }
+
+            if (toAdd.Count > 0)
+            {
+                var addResult = await _userManager.AddToRolesAsync(user, toAdd);
+                if (!addResult.Succeeded)
+                {
+                    return IdentityOperationResult.Failure(addResult.Errors.Select(e => e.Description).ToArray());
+                }
+            }
+
+            return IdentityOperationResult.Success();
+        }
+
+        public async Task<UserSecurityStateInfo?> GetUserSecurityStateAsync(string userId, CancellationToken ct = default)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null) return null;
+
+            var isLockedOut = user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTimeOffset.UtcNow;
+            return new UserSecurityStateInfo(
+                user.Id,
+                user.IsActive == true,
+                isLockedOut,
+                user.SecurityStamp ?? string.Empty);
+        }
+
+        public async Task UpdateSecurityStampAsync(string userId, CancellationToken ct = default)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user != null)
+            {
+                await _userManager.UpdateSecurityStampAsync(user);
+            }
+        }
+
+        public async Task<IdentityOperationResult> SetUserActiveAsync(
+            string userId,
+            bool isActive,
+            string? updatedBy,
+            CancellationToken ct = default)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                return IdentityOperationResult.Failure("User not found.");
+            }
+
+            user.IsActive = isActive;
+            user.LockoutEnd = isActive ? null : DateTimeOffset.MaxValue;
+            user.UpdatedDate = DateTime.UtcNow;
+            user.UpdatedBy = updatedBy;
+
+            var updateResult = await _userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                return IdentityOperationResult.Failure(updateResult.Errors.Select(e => e.Description).ToArray());
+            }
+
+            await _userManager.UpdateSecurityStampAsync(user);
+            return IdentityOperationResult.Success();
+        }
+
+        public async Task<PaginationModel<AdminUserSummaryVModel>> GetAdminUsersAsync(
+            BaseFilterParams filter,
+            CancellationToken ct = default)
+        {
+            var pageNumber = Math.Max(1, filter.PageNumber);
+            var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+
+            var query = _context.Users.AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(filter.SearchString))
+            {
+                var keyword = filter.SearchString.Trim().ToLower();
+                query = query.Where(u =>
+                    (u.Email != null && u.Email.ToLower().Contains(keyword)) ||
+                    (u.UserName != null && u.UserName.ToLower().Contains(keyword)) ||
+                    (u.FirstName != null && u.FirstName.ToLower().Contains(keyword)) ||
+                    (u.LastName != null && u.LastName.ToLower().Contains(keyword)));
+            }
+
+            if (filter.IsActive.HasValue)
+            {
+                query = query.Where(u => u.IsActive == filter.IsActive.Value);
+            }
+
+            var totalRecords = await query.CountAsync(ct);
+
+            var users = await query
+                .OrderByDescending(u => u.CreatedDate)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct);
+
+            var userIds = users.Select(u => u.Id).ToList();
+
+            var rolePairs = await (
+                from ur in _context.UserRoles.AsNoTracking()
+                join r in _context.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                where userIds.Contains(ur.UserId)
+                select new { ur.UserId, RoleName = r.Name ?? string.Empty }
+            ).ToListAsync(ct);
+
+            var rolesByUser = rolePairs
+                .GroupBy(x => x.UserId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.RoleName).OrderBy(n => n).ToList());
+
+            var directClaimCounts = await _context.UserClaims
+                .AsNoTracking()
+                .Where(c => userIds.Contains(c.UserId) && c.ClaimType != null && c.ClaimType.StartsWith(PermissionConstants.ClaimPrefix))
+                .GroupBy(c => c.UserId)
+                .Select(g => new { UserId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
+
+            var records = users.Select(u => new AdminUserSummaryVModel
+            {
+                Id = u.Id,
+                UserName = u.UserName,
+                Email = u.Email,
+                FullName = u.FullName,
+                AvatarUrl = u.AvatarUrl,
+                IsActive = u.IsActive == true,
+                Roles = rolesByUser.GetValueOrDefault(u.Id, new List<string>()),
+                DirectPermissionCount = directClaimCounts.GetValueOrDefault(u.Id, 0),
+                CreatedDate = u.CreatedDate
+            }).ToList();
+
+            return new PaginationModel<AdminUserSummaryVModel>
+            {
+                TotalRecords = totalRecords,
+                Records = records
+            };
         }
     }
 }

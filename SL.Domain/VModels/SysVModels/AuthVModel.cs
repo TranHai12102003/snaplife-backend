@@ -33,10 +33,26 @@ namespace SL.Domain.VModels.SysVModels
         public required string ConfirmPassword { get; set; }
     }
 
+    public class RefreshTokenRequest
+    {
+        [Required(ErrorMessage = "RefreshToken is required")]
+        public required string RefreshToken { get; set; }
+    }
+
+    public class LogoutRequest
+    {
+        public string? RefreshToken { get; set; }
+        public bool AllDevices { get; set; } = false;
+    }
+
     public class LoginResponse
     {
         public string? Token { get; set; }
+        public string? RefreshToken { get; set; }
+        public DateTime? ExpiresAtUtc { get; set; }
+        public string? PermissionVersion { get; set; }
         public string? Message { get; set; }
+        public string? ErrorCode { get; set; }
         public bool IsSuccess { get; set; }
         public MeVModel? User { get; set; }
     }
@@ -64,6 +80,7 @@ namespace SL.Domain.VModels.SysVModels
         public bool? IsActive { get; set; }
         public DateTime? CreatedDate { get; set; }
         public IList<string> Roles { get; set; } = new List<string>();
+        public string? PermissionVersion { get; set; }
+        public Dictionary<string, long> EffectivePermissions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }
-

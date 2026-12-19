@@ -53,6 +53,36 @@ namespace SL.WebApi.Controllers.SysControllers
             return Ok(result);
         }
 
+        [HttpPost]
+        public async Task<ActionResult<LoginResponse>> RefreshToken([FromBody] RefreshTokenRequest request)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(ModelState);
+            }
+
+            var result = await _authService.RefreshTokenAsync(request);
+            if (!result.IsSuccess)
+            {
+                return Unauthorized(result);
+            }
+
+            return Ok(result);
+        }
+
+        [HttpPost]
+        [Authorize]
+        public async Task<ActionResult<ResponseResult>> Logout([FromBody] LogoutRequest? request = null)
+        {
+            var result = await _authService.LogoutAsync(request);
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result);
+            }
+
+            return Ok(result);
+        }
+
         [HttpGet]
         [Authorize]
         public async Task<ActionResult<ResponseResult>> Me()
