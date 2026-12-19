@@ -7,9 +7,10 @@ namespace SL.Domain.IServices.ISysServices
     {
         Task<LoginResponse> Login(LoginVModel model);
         Task<RegisterResponse> Register(RegisterVModel model);
+        Task<LoginResponse> RefreshTokenAsync(RefreshTokenRequest request);
+        Task<ResponseResult> LogoutAsync(LogoutRequest? request = null);
         Task<ResponseResult> Me();
         Task<ResponseResult> UpdateAvatar(long fileId);
         Task<ResponseResult> UpdateCoverImage(long fileId);
     }
 }
-

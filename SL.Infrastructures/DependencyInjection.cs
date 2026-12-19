@@ -45,6 +45,8 @@ namespace SL.Infrastructures
             // Http Context & Security Adapters
             services.AddHttpContextAccessor();
             services.AddSingleton<IPermissionMaskEngine, PermissionMaskEngine>();
+            services.AddSingleton<IPermissionCacheService, MemoryPermissionCacheService>();
+            services.AddScoped<IBinaryPermissionRuntimeResolver, BinaryPermissionRuntimeResolver>();
             services.AddScoped<ICurrentUserService, CurrentUserService>();
             services.AddSingleton<ITokenService, JwtTokenService>();
             services.AddScoped<IIdentityService, IdentityService>();
@@ -59,6 +61,9 @@ namespace SL.Infrastructures
             services.AddScoped<IUserQueryRepository, UserQueryRepository>();
             services.AddScoped<IFileRepository, FileRepository>();
             services.AddScoped<INotificationRepository, NotificationRepository>();
+            services.AddScoped<IFunctionRepository, FunctionRepository>();
+            services.AddScoped<IActionRepository, ActionRepository>();
+            services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
 
             return services;
         }

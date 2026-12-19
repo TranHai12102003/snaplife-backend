@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using SL.Domain.IServices;
 using SL.Domain.IServices.ISysServices;
+using SL.Domain.IServices.Permission;
 using SL.Services.Services;
+using SL.Services.Services.Permission;
 using SL.Services.Services.SysServices;
 
 namespace SL.Services
@@ -17,6 +19,13 @@ namespace SL.Services
             services.AddScoped<IPostService, PostService>();
             services.AddScoped<IReactionService, ReactionService>();
             services.AddScoped<IExpenseService, ExpenseService>();
+
+            // Binary Permission Services (Phase BP-2)
+            services.AddScoped<IFunctionService, FunctionService>();
+            services.AddScoped<IActionService, ActionService>();
+            services.AddScoped<IRoleService, RoleService>();
+            services.AddScoped<IRolePermissionService, RolePermissionService>();
+            services.AddScoped<IUserPermissionService, UserPermissionService>();
 
             return services;
         }
