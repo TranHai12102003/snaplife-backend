@@ -1,13 +1,13 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Enums;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Expense;
+using SL.WebApi.Attributes;
 
 namespace SL.WebApi.Controllers
 {
-    [Authorize]
     [ApiController]
     [Route(Strings.ActionRoute)]
     public class ExpenseController : ControllerBase
@@ -20,6 +20,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpGet]
+        [BinaryAuthorize(PermissionConstants.Functions.Expenses, ActionType.View)]
         public async Task<IActionResult> Categories()
         {
             var result = await _expenseService.GetCategoriesAsync();
@@ -27,6 +28,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost]
+        [BinaryAuthorize(PermissionConstants.Functions.Expenses, ActionType.Create)]
         public async Task<IActionResult> Category([FromBody] ExpenseCategoryCreateRequest request)
         {
             var result = await _expenseService.CreateCategoryAsync(request);
@@ -38,6 +40,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpDelete("{id}")]
+        [BinaryAuthorize(PermissionConstants.Functions.Expenses, ActionType.Delete)]
         public async Task<IActionResult> Category(long id)
         {
             var result = await _expenseService.DeleteCategoryAsync(id);
@@ -49,6 +52,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpGet]
+        [BinaryAuthorize(PermissionConstants.Functions.Expenses, ActionType.View)]
         public async Task<IActionResult> History([FromQuery] ExpenseFilterParams filter)
         {
             var result = await _expenseService.GetExpenseHistoryAsync(filter);
@@ -56,6 +60,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpGet]
+        [BinaryAuthorize(PermissionConstants.Functions.Expenses, ActionType.View)]
         public async Task<IActionResult> Summary([FromQuery] DateTime? fromDate, [FromQuery] DateTime? toDate)
         {
             var result = await _expenseService.GetExpenseSummaryAsync(fromDate, toDate);
@@ -63,6 +68,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpGet]
+        [BinaryAuthorize(PermissionConstants.Functions.Expenses, ActionType.View)]
         public async Task<IActionResult> Calendar([FromQuery] int? year, [FromQuery] int? month)
         {
             var targetYear = year ?? DateTime.UtcNow.Year;

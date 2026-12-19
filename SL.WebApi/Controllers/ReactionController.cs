@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
+using SL.Domain.Enums;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Reaction;
+using SL.WebApi.Attributes;
 
 namespace SL.WebApi.Controllers
 {
@@ -18,7 +20,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost("React/{postId}")]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Posts, ActionType.View)]
         public async Task<ActionResult<ReactionActionResponse>> React(long postId, [FromBody] ReactionRequest request)
         {
             var result = await _reactionService.ReactToPostAsync(postId, request);

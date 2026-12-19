@@ -1,8 +1,9 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
+using SL.Domain.Enums;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Media;
+using SL.WebApi.Attributes;
 using SL.WebApi.Models.Media;
 
 namespace SL.WebApi.Controllers
@@ -19,7 +20,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Files, ActionType.Create)]
         [Consumes("multipart/form-data")]
         public async Task<ActionResult<UploadFileResponse>> Upload([FromForm] UploadFileRequest request)
         {
@@ -57,7 +58,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Files, ActionType.Create)]
         [Consumes("multipart/form-data")]
         public async Task<ActionResult<UploadMultipleFilesResponse>> UploadMultiple([FromForm] UploadMultipleFilesRequest request)
         {
@@ -98,7 +99,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpDelete("{fileId}")]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Files, ActionType.Delete)]
         public async Task<IActionResult> Delete(long fileId)
         {
             try

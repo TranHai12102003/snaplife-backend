@@ -54,6 +54,7 @@ namespace SL.Infrastructures.Persistence.Repositories
             var baseQuery = _context.Posts
                 .AsNoTracking()
                 .Where(BuildQueryable(filter))
+                .Where(p => p.GroupId == null)
                 .Where(p => !blockedUserIds.Contains(p.UserId) && feedAuthorIds.Contains(p.UserId))
                 .Where(p => p.UserId == currentUserId || p.Privacy == PrivacyLevel.Friends || p.Privacy == PrivacyLevel.Public);
 
@@ -83,6 +84,7 @@ namespace SL.Infrastructures.Persistence.Repositories
             var baseQuery = _context.Posts
                 .AsNoTracking()
                 .Where(BuildQueryable(filter))
+                .Where(p => p.GroupId == null)
                 .Where(p => p.UserId == targetUserId);
 
             if (!isSelf)

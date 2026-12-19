@@ -2,14 +2,15 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Enums;
 using SL.Domain.IServices;
 using SL.Domain.VModels.User;
+using SL.WebApi.Attributes;
 
 namespace SL.WebApi.Controllers
 {
     [Route(Strings.BaseRoute)]
     [ApiController]
-    [Authorize]
     public class RelationshipController : ControllerBase
     {
         private readonly IRelationshipService _relationshipService;
@@ -20,6 +21,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost("Follow/{targetUserId}")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.Create)]
         public async Task<ActionResult<RelationshipActionResponse>> Follow(string targetUserId)
         {
             var result = await _relationshipService.ToggleFollowAsync(targetUserId);
@@ -31,6 +33,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost("SendFriendRequest/{targetUserId}")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.Create)]
         public async Task<ActionResult<RelationshipActionResponse>> SendFriendRequest(string targetUserId)
         {
             var result = await _relationshipService.SendFriendRequestAsync(targetUserId);
@@ -42,6 +45,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPut("AcceptFriendRequest/{requestId}")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.Edit)]
         public async Task<ActionResult<RelationshipActionResponse>> AcceptFriendRequest(long requestId)
         {
             var result = await _relationshipService.AcceptFriendRequestAsync(requestId);
@@ -53,6 +57,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpDelete("DeclineFriendRequest/{requestId}")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.Delete)]
         public async Task<ActionResult<RelationshipActionResponse>> DeclineFriendRequest(long requestId)
         {
             var result = await _relationshipService.DeclineFriendRequestAsync(requestId);
@@ -64,6 +69,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpDelete("Unfriend/{targetUserId}")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.Delete)]
         public async Task<ActionResult<RelationshipActionResponse>> Unfriend(string targetUserId)
         {
             var result = await _relationshipService.UnfriendAsync(targetUserId);
@@ -75,6 +81,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost("Block/{targetUserId}")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.Lock)]
         public async Task<ActionResult<RelationshipActionResponse>> Block(string targetUserId)
         {
             var result = await _relationshipService.ToggleBlockAsync(targetUserId);
@@ -110,6 +117,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpGet("PendingFriendRequests")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.View)]
         public async Task<ActionResult<List<FriendRequestItemVModel>>> PendingFriendRequests()
         {
             var result = await _relationshipService.GetPendingFriendRequestsAsync();
