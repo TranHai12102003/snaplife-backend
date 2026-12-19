@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SL.Domain.Entities;
 using SL.Domain.Entities.Common;
+using SL.Infrastructures.EntityFramework.Configurations;
 using SL.Infrastructures.EntityFramework.SeedData;
 using SL.Infrastructures.Identity;
 
@@ -37,6 +38,12 @@ namespace SL.Infrastructures.EntityFramework
         public virtual DbSet<UserRelationship> UserRelationships { get; set; } = null!;
         public virtual DbSet<Bookmark> Bookmarks { get; set; } = null!;
         public virtual DbSet<Notification> Notifications { get; set; } = null!;
+
+        // Binary Permission Schema & Read-Model View
+        public virtual DbSet<AppFunction> Functions { get; set; } = null!;
+        public virtual DbSet<AppAction> Actions { get; set; } = null!;
+        public virtual DbSet<ActionInFunction> ActionInFunctions { get; set; } = null!;
+        public virtual DbSet<PermissionReadModel> Permissions { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -220,6 +227,16 @@ namespace SL.Infrastructures.EntityFramework
 
             // Seed default expense categories using static seed data class
             modelBuilder.Entity<ExpenseCategory>().HasData(ExpenseCategorySeedData.GetAll());
+
+            // Binary Permission configurations & seed data
+            modelBuilder.ApplyConfiguration(new AppFunctionConfiguration());
+            modelBuilder.ApplyConfiguration(new AppActionConfiguration());
+            modelBuilder.ApplyConfiguration(new ActionInFunctionConfiguration());
+            modelBuilder.ApplyConfiguration(new PermissionReadModelConfiguration());
+
+            modelBuilder.Entity<AppAction>().HasData(PermissionSeedData.GetActions());
+            modelBuilder.Entity<AppFunction>().HasData(PermissionSeedData.GetFunctions());
+            modelBuilder.Entity<ActionInFunction>().HasData(PermissionSeedData.GetActionInFunctions());
         }
 
         public override int SaveChanges()
