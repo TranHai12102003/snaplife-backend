@@ -13,6 +13,7 @@ namespace SL.Services.Services
     {
         private readonly IPostRepository _postRepository;
         private readonly IReactionRepository _reactionRepository;
+        private readonly IRelationshipRepository _relationshipRepository;
         private readonly INotificationRepository _notificationRepository;
         private readonly IIdentityService _identityService;
         private readonly IUnitOfWork _unitOfWork;
@@ -21,6 +22,7 @@ namespace SL.Services.Services
         public ReactionService(
             IPostRepository postRepository,
             IReactionRepository reactionRepository,
+            IRelationshipRepository relationshipRepository,
             INotificationRepository notificationRepository,
             IIdentityService identityService,
             IUnitOfWork unitOfWork,
@@ -28,6 +30,7 @@ namespace SL.Services.Services
         {
             _postRepository = postRepository;
             _reactionRepository = reactionRepository;
+            _relationshipRepository = relationshipRepository;
             _notificationRepository = notificationRepository;
             _identityService = identityService;
             _unitOfWork = unitOfWork;
@@ -46,6 +49,11 @@ namespace SL.Services.Services
             if (post == null || post.IsActive != true)
             {
                 return new ReactionActionResponse { IsSuccess = false, Message = "Snap not found." };
+            }
+
+            if (!await CanViewPostAsync(post, currentUserId))
+            {
+                return new ReactionActionResponse { IsSuccess = false, Message = "You are not authorized to react to this Snap." };
             }
 
             var existingReaction = await _reactionRepository.GetUserReactionAsync(currentUserId, ReactionTargetType.Post, postId);
@@ -134,8 +142,49 @@ namespace SL.Services.Services
 
         public async Task<List<ReactionItemVModel>> GetPostReactionsAsync(long postId)
         {
+            var post = await _postRepository.GetByIdAsync(postId);
+            if (post == null || post.IsActive != true)
+            {
+                return new List<ReactionItemVModel>();
+            }
+
+            if (!await CanViewPostAsync(post, _currentUser.UserId))
+            {
+                return new List<ReactionItemVModel>();
+            }
+
             var reactions = await _reactionRepository.GetPostReactionsWithUsersAsync(postId);
             return reactions.Select(r => ReactionMappings.EntityToItemVModel(r.Reaction, r.User)).ToList();
+        }
+
+        private async Task<bool> CanViewPostAsync(Post post, string? viewerId)
+        {
+            if (!string.IsNullOrEmpty(viewerId) && viewerId == post.UserId)
+            {
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(viewerId))
+            {
+                return post.Privacy == PrivacyLevel.Public && post.GroupId == null;
+            }
+
+            if (await _relationshipRepository.IsBlockedAsync(viewerId, post.UserId))
+            {
+                return false;
+            }
+
+            if (post.Privacy == PrivacyLevel.Private)
+            {
+                return false;
+            }
+
+            if (post.Privacy == PrivacyLevel.Friends)
+            {
+                return await _relationshipRepository.IsFriendAsync(viewerId, post.UserId);
+            }
+
+            return true;
         }
     }
 }

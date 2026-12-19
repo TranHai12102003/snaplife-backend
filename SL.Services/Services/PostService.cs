@@ -66,7 +66,9 @@ namespace SL.Services.Services
 
                     foreach (var fileId in request.MediaFileIds)
                     {
-                        var file = files.FirstOrDefault(f => f.Id == fileId);
+                        var file = files.FirstOrDefault(f =>
+                            f.Id == fileId &&
+                            (string.IsNullOrEmpty(f.CreatedBy) || string.Equals(f.CreatedBy, currentUserId, StringComparison.Ordinal)));
                         if (file != null)
                         {
                             postMedias.Add(new PostMedia
@@ -116,7 +118,9 @@ namespace SL.Services.Services
 
             if (post.UserId != currentUserId)
             {
-                return new ErrorResponseResult("You are not authorized to update this Snap.");
+                return new ErrorResponseResult(
+                    "You are not authorized to update this Snap.",
+                    PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
             }
 
             var oldContent = post.Content;
@@ -162,7 +166,9 @@ namespace SL.Services.Services
 
             if (post.UserId != currentUserId)
             {
-                return new ErrorResponseResult("You are not authorized to delete this Snap.");
+                return new ErrorResponseResult(
+                    "You are not authorized to delete this Snap.",
+                    PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
             }
 
             post.IsActive = false;
@@ -191,7 +197,9 @@ namespace SL.Services.Services
 
             if (post.UserId != currentUserId)
             {
-                return new ErrorResponseResult("You are not authorized to pin this Snap.");
+                return new ErrorResponseResult(
+                    "You are not authorized to pin this Snap.",
+                    PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
             }
 
             post.IsPinned = !post.IsPinned;

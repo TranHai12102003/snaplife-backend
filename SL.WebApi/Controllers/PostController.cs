@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Enums;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Post;
+using SL.WebApi.Attributes;
 
 namespace SL.WebApi.Controllers
 {
@@ -19,49 +21,49 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPost("Create")]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Posts, ActionType.Create)]
         public async Task<ActionResult<ResponseResult>> Create([FromBody] PostCreateRequest request)
         {
             var result = await _postService.CreatePostAsync(request);
             if (!result.IsSuccess)
             {
-                return BadRequest(result);
+                return ToFailureResult(result);
             }
             return Ok(result);
         }
 
         [HttpPut("Update/{id}")]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Posts, ActionType.Edit)]
         public async Task<ActionResult<ResponseResult>> Update(long id, [FromBody] PostUpdateRequest request)
         {
             var result = await _postService.UpdatePostAsync(id, request);
             if (!result.IsSuccess)
             {
-                return BadRequest(result);
+                return ToFailureResult(result);
             }
             return Ok(result);
         }
 
         [HttpDelete("Delete/{id}")]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Posts, ActionType.Delete)]
         public async Task<ActionResult<ResponseResult>> Delete(long id)
         {
             var result = await _postService.DeletePostAsync(id);
             if (!result.IsSuccess)
             {
-                return BadRequest(result);
+                return ToFailureResult(result);
             }
             return Ok(result);
         }
 
         [HttpPost("TogglePin/{id}")]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Posts, ActionType.Lock)]
         public async Task<ActionResult<ResponseResult>> TogglePin(long id)
         {
             var result = await _postService.TogglePinPostAsync(id);
             if (!result.IsSuccess)
             {
-                return BadRequest(result);
+                return ToFailureResult(result);
             }
             return Ok(result);
         }
@@ -79,7 +81,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpGet("Feed")]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Posts, ActionType.View)]
         public async Task<ActionResult<PaginationModel<PostDetailVModel>>> FriendsFeed([FromQuery] PostFilterVModel filter)
         {
             var result = await _postService.GetFriendsFeedAsync(filter);
@@ -100,6 +102,15 @@ namespace SL.WebApi.Controllers
         {
             var result = await _postService.GetPostsByHashtagAsync(tag, filter);
             return Ok(result);
+        }
+
+        private ActionResult<ResponseResult> ToFailureResult(ResponseResult result)
+        {
+            if (result.ErrorCode == PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, result);
+            }
+            return BadRequest(result);
         }
     }
 }

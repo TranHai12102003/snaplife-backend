@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SL.Domain\SL.Domain.csproj" />
     <ProjectReference Include="..\SL.Services\SL.Services.csproj" />
+    <ProjectReference Include="..\SL.WebApi\SL.WebApi.csproj" />
   </ItemGroup>
 
 </Project>

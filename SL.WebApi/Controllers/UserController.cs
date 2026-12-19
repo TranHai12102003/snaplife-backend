@@ -1,9 +1,10 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Enums;
 using SL.Domain.IServices;
 using SL.Domain.VModels.User;
+using SL.WebApi.Attributes;
 
 namespace SL.WebApi.Controllers
 {
@@ -30,7 +31,7 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpPut]
-        [Authorize]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.Edit)]
         public async Task<ActionResult<ResponseResult>> UpdateProfile([FromBody] UpdateProfileRequest request)
         {
             var result = await _userService.UpdateProfileAsync(request);
