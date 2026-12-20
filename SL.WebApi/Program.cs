@@ -18,12 +18,19 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 
-// Config appsettings
+// Config appsettings (appsettings.Local.json & User Secrets are git-ignored for local credentials)
 builder.Configuration
     .SetBasePath(builder.Environment.ContentRootPath)
     .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
     .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json", optional: true, reloadOnChange: true)
-    .AddEnvironmentVariables();
+    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Configuration.AddUserSecrets<Program>(optional: true);
+}
+
+builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(options =>
@@ -143,6 +150,13 @@ builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>()
 builder.Services.AddScoped<IReactionRealtimeNotifier, SignalRReactionRealtimeNotifier>();
 
 var app = builder.Build();
+
+var activeStorageProvider = builder.Configuration
+    .GetSection(CloudinarySettings.SectionName)
+    .Get<CloudinarySettings>()?.IsConfigured == true
+    ? "Cloudinary"
+    : "Local";
+app.Logger.LogInformation("Active file storage provider: {StorageProvider}", activeStorageProvider);
 
 if (app.Environment.IsDevelopment())
 {

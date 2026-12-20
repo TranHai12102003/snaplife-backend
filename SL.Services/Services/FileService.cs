@@ -100,7 +100,9 @@ namespace SL.Services.Services
                 FileType = fileType,
                 MimeType = file.ContentType,
                 FileSize = file.Length,
-                StorageProvider = "Local",
+                StorageProvider = stored.StorageProvider,
+                Width = stored.Width,
+                Height = stored.Height,
                 CreatedBy = _currentUser.UserId,
                 CreatedDate = DateTime.UtcNow,
                 IsActive = true

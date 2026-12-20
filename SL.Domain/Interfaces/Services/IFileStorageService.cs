@@ -1,6 +1,11 @@
 namespace SL.Domain.Interfaces.Services
 {
-    public record StoredFileResult(string RelativePath, string FullUrl);
+    public record StoredFileResult(
+        string RelativePath,
+        string FullUrl,
+        string StorageProvider = "Local",
+        int? Width = null,
+        int? Height = null);
 
     public interface IFileStorageService
     {
