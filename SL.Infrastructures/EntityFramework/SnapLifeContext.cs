@@ -39,6 +39,11 @@ namespace SL.Infrastructures.EntityFramework
         public virtual DbSet<Bookmark> Bookmarks { get; set; } = null!;
         public virtual DbSet<Notification> Notifications { get; set; } = null!;
 
+        // Chat & Direct Messaging (Module 7)
+        public virtual DbSet<Conversation> Conversations { get; set; } = null!;
+        public virtual DbSet<ConversationParticipant> ConversationParticipants { get; set; } = null!;
+        public virtual DbSet<Message> Messages { get; set; } = null!;
+
         // Binary Permission Schema & Read-Model View
         public virtual DbSet<AppFunction> Functions { get; set; } = null!;
         public virtual DbSet<AppAction> Actions { get; set; } = null!;
@@ -233,6 +238,11 @@ namespace SL.Infrastructures.EntityFramework
             modelBuilder.ApplyConfiguration(new AppActionConfiguration());
             modelBuilder.ApplyConfiguration(new ActionInFunctionConfiguration());
             modelBuilder.ApplyConfiguration(new PermissionReadModelConfiguration());
+
+            // Chat & Direct Messaging configurations
+            modelBuilder.ApplyConfiguration(new ConversationConfiguration());
+            modelBuilder.ApplyConfiguration(new ConversationParticipantConfiguration());
+            modelBuilder.ApplyConfiguration(new MessageConfiguration());
 
             modelBuilder.Entity<AppAction>().HasData(PermissionSeedData.GetActions());
             modelBuilder.Entity<AppFunction>().HasData(PermissionSeedData.GetFunctions());

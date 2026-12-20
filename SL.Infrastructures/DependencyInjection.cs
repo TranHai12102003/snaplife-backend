@@ -51,6 +51,7 @@ namespace SL.Infrastructures
             services.AddSingleton<ITokenService, JwtTokenService>();
             services.AddScoped<IIdentityService, IdentityService>();
             services.AddScoped<IFileStorageService, LocalFileStorageService>();
+            services.AddScoped<IChatRealtimeNotifier, NoOpChatRealtimeNotifier>();
 
             // Persistence (UnitOfWork & Repositories)
             services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -64,6 +65,7 @@ namespace SL.Infrastructures
             services.AddScoped<IFunctionRepository, FunctionRepository>();
             services.AddScoped<IActionRepository, ActionRepository>();
             services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+            services.AddScoped<IChatRepository, ChatRepository>();
 
             return services;
         }

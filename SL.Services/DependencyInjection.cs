@@ -19,6 +19,7 @@ namespace SL.Services
             services.AddScoped<IPostService, PostService>();
             services.AddScoped<IReactionService, ReactionService>();
             services.AddScoped<IExpenseService, ExpenseService>();
+            services.AddScoped<IChatService, ChatService>();
 
             // Binary Permission Services (Phase BP-2)
             services.AddScoped<IFunctionService, FunctionService>();
