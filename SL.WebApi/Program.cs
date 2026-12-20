@@ -5,10 +5,12 @@ using Microsoft.OpenApi.Models;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Ultilities;
 using SL.Domain.Configurations;
+using SL.Domain.Interfaces.Services;
 using SL.Infrastructures;
 using SL.Infrastructures.EntityFramework.SeedData;
 using SL.Infrastructures.Identity;
 using SL.Services;
+using SL.WebApi.Hubs;
 using SL.WebApi.Middleware;
 using System.Text;
 
@@ -78,16 +80,19 @@ builder.Services.AddSwaggerGen(setup =>
     });
 });
 
-// CORS
+// CORS (supports Web & Mobile SignalR WebSocket/LongPolling + credentials)
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(name: Strings.AllowOrigins.PolicyWithOrigins, policy =>
     {
-        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();
+        policy.SetIsOriginAllowed(_ => true)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
-// JWT Authentication (unified JwtSettings)
+// JWT Authentication (unified JwtSettings + SignalR query token extraction)
 var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>() ?? new JwtSettings();
 builder.Services.AddAuthentication(opt =>
 {
@@ -105,12 +110,36 @@ builder.Services.AddAuthentication(opt =>
         ValidAudience = jwtSettings.Audience,
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Key))
     };
+
+    opt.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var accessToken = context.Request.Query["access_token"];
+            var path = context.HttpContext.Request.Path;
+            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/chat"))
+            {
+                context.Token = accessToken;
+            }
+            return Task.CompletedTask;
+        }
+    };
 });
 
 // Onion Architecture Composition Root
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMemoryCache();
+
+// Real-time Chat SignalR Hub (Phase C-3)
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.PropertyNamingPolicy = null;
+        options.PayloadSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+    });
+builder.Services.AddSingleton<IChatPresenceTracker, InMemoryChatPresenceTracker>();
+builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
 
 var app = builder.Build();
 
@@ -146,6 +175,7 @@ app.UseAuthorization();
 app.UseSession();
 
 app.MapControllers();
+app.MapHub<ChatHub>("/hubs/chat");
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
