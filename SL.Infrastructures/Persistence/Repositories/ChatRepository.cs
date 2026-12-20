@@ -85,8 +85,13 @@ namespace SL.Infrastructures.Persistence.Repositories
             return grouped.ToDictionary(x => x.ConversationId, x => x.Count);
         }
 
-        public Task<int> GetTotalUnreadCountForUserAsync(string userId)
+        public Task<int> GetTotalUnreadCountForUserAsync(
+            string userId,
+            IReadOnlyCollection<string>? blockedUserIds = null)
         {
+            var hasBlocked = blockedUserIds != null && blockedUserIds.Count > 0;
+            var blockedList = blockedUserIds ?? Array.Empty<string>();
+
             return (
                 from m in _context.Messages.AsNoTracking()
                 join p in _context.ConversationParticipants.AsNoTracking()
@@ -99,6 +104,7 @@ namespace SL.Infrastructures.Persistence.Repositories
                       && m.IsActive == true
                       && !m.IsRecalled
                       && m.SenderId != userId
+                      && (!hasBlocked || !blockedList.Contains(m.SenderId))
                       && (p.LastReadMessageId == null || m.Id > p.LastReadMessageId)
                 select m.Id
             ).CountAsync();
