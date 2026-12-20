@@ -18,6 +18,7 @@ namespace SL.Services.Services
         private readonly IIdentityService _identityService;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ICurrentUserService _currentUser;
+        private readonly IReactionRealtimeNotifier _realtimeNotifier;
 
         public ReactionService(
             IPostRepository postRepository,
@@ -26,7 +27,8 @@ namespace SL.Services.Services
             INotificationRepository notificationRepository,
             IIdentityService identityService,
             IUnitOfWork unitOfWork,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser,
+            IReactionRealtimeNotifier realtimeNotifier)
         {
             _postRepository = postRepository;
             _reactionRepository = reactionRepository;
@@ -35,6 +37,7 @@ namespace SL.Services.Services
             _identityService = identityService;
             _unitOfWork = unitOfWork;
             _currentUser = currentUser;
+            _realtimeNotifier = realtimeNotifier;
         }
 
         public async Task<ReactionActionResponse> ReactToPostAsync(long postId, ReactionRequest request)
@@ -66,6 +69,7 @@ namespace SL.Services.Services
                     if (post.LikeCount > 0) post.LikeCount--;
                     await _unitOfWork.SaveChangesAsync();
                     var topAfterRemove = await _reactionRepository.GetTopReactionTypesAsync(postId);
+                    await BroadcastReactionUpdateAsync(post, currentUserId, false, null, topAfterRemove);
 
                     return new ReactionActionResponse
                     {
@@ -84,6 +88,7 @@ namespace SL.Services.Services
                     existingReaction.UpdatedBy = currentUserId;
                     await _unitOfWork.SaveChangesAsync();
                     var topAfterUpdate = await _reactionRepository.GetTopReactionTypesAsync(postId);
+                    await BroadcastReactionUpdateAsync(post, currentUserId, true, request.Type, topAfterUpdate);
 
                     return new ReactionActionResponse
                     {
@@ -128,6 +133,7 @@ namespace SL.Services.Services
 
             await _unitOfWork.SaveChangesAsync();
             var topAfterAdd = await _reactionRepository.GetTopReactionTypesAsync(postId);
+            await BroadcastReactionUpdateAsync(post, currentUserId, true, request.Type, topAfterAdd);
 
             return new ReactionActionResponse
             {
@@ -185,6 +191,62 @@ namespace SL.Services.Services
             }
 
             return true;
+        }
+
+        private async Task BroadcastReactionUpdateAsync(
+            Post post,
+            string actorId,
+            bool isReacted,
+            ReactionType? currentReaction,
+            List<ReactionType> topReactions)
+        {
+            try
+            {
+                var targetIds = new HashSet<string>(StringComparer.Ordinal)
+                {
+                    post.UserId,
+                    actorId
+                };
+
+                if (post.Privacy != PrivacyLevel.Private && post.GroupId == null)
+                {
+                    var authorFriendIds = await _relationshipRepository.GetFriendIdsAsync(post.UserId);
+                    var authorBlockedIds = new HashSet<string>(
+                        await _relationshipRepository.GetBlockedUserIdsAsync(post.UserId),
+                        StringComparer.Ordinal);
+                    var actorBlockedIds = string.Equals(actorId, post.UserId, StringComparison.Ordinal)
+                        ? authorBlockedIds
+                        : new HashSet<string>(
+                            await _relationshipRepository.GetBlockedUserIdsAsync(actorId),
+                            StringComparer.Ordinal);
+
+                    foreach (var friendId in authorFriendIds)
+                    {
+                        if (!authorBlockedIds.Contains(friendId) && !actorBlockedIds.Contains(friendId))
+                        {
+                            targetIds.Add(friendId);
+                        }
+                    }
+                }
+
+                await _realtimeNotifier.NotifyPostReactionUpdatedAsync(
+                    targetIds,
+                    new PostReactionUpdatedEvent
+                    {
+                        PostId = post.Id,
+                        PostAuthorId = post.UserId,
+                        ActorId = actorId,
+                        IsReacted = isReacted,
+                        CurrentReaction = currentReaction,
+                        TotalReactions = post.LikeCount,
+                        TopReactions = topReactions,
+                        UpdatedAtUtc = DateTime.UtcNow
+                    });
+            }
+            catch
+            {
+                // Real-time broadcast failure must never fail an already committed reaction update
+            }
         }
     }
 }

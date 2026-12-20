@@ -140,6 +140,7 @@ builder.Services.AddSignalR()
     });
 builder.Services.AddSingleton<IChatPresenceTracker, InMemoryChatPresenceTracker>();
 builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
+builder.Services.AddScoped<IReactionRealtimeNotifier, SignalRReactionRealtimeNotifier>();
 
 var app = builder.Build();
 

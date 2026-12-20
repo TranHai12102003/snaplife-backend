@@ -20,6 +20,7 @@ namespace SL.WebApi.Hubs
             public const string MessagesRead = "MessagesRead";
             public const string MessageRecalled = "MessageRecalled";
             public const string UserTyping = "UserTyping";
+            public const string PostReactionUpdated = "PostReactionUpdated";
         }
 
         private readonly IBinaryPermissionRuntimeResolver _permissionResolver;
@@ -62,7 +63,7 @@ namespace SL.WebApi.Hubs
                 return;
             }
 
-            if (!await HasChatViewPermissionAsync(principal, userId, Context.ConnectionAborted))
+            if (!await HasRealtimeViewPermissionAsync(principal, userId, Context.ConnectionAborted))
             {
                 Context.Abort();
                 return;
@@ -115,7 +116,7 @@ namespace SL.WebApi.Hubs
             }
         }
 
-        private async Task<bool> HasChatViewPermissionAsync(
+        private async Task<bool> HasRealtimeViewPermissionAsync(
             ClaimsPrincipal principal,
             string userId,
             CancellationToken ct)
@@ -139,10 +140,15 @@ namespace SL.WebApi.Hubs
                 return false;
             }
 
-            const string chatFn = PermissionConstants.Functions.Chat;
-            var userDirectMask = payload.Direct.TryGetValue(chatFn, out var dm) ? dm : 0L;
+            return HasFunctionViewPermission(payload, PermissionConstants.Functions.Chat)
+                || HasFunctionViewPermission(payload, PermissionConstants.Functions.Posts);
+        }
+
+        private bool HasFunctionViewPermission(BinaryPermissionClaimPayload payload, string functionCode)
+        {
+            var userDirectMask = payload.Direct.TryGetValue(functionCode, out var dm) ? dm : 0L;
             var roleMasks = payload.Roles.Values
-                .Select(fnMap => fnMap.TryGetValue(chatFn, out var rm) ? rm : 0L);
+                .Select(fnMap => fnMap.TryGetValue(functionCode, out var rm) ? rm : 0L);
 
             var effectiveMask = _maskEngine.CombineGrantOnly(roleMasks, userDirectMask);
             return _maskEngine.HasPermission(effectiveMask, (long)ActionType.View);

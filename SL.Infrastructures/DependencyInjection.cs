@@ -52,6 +52,7 @@ namespace SL.Infrastructures
             services.AddScoped<IIdentityService, IdentityService>();
             services.AddScoped<IFileStorageService, LocalFileStorageService>();
             services.AddScoped<IChatRealtimeNotifier, NoOpChatRealtimeNotifier>();
+            services.AddScoped<IReactionRealtimeNotifier, NoOpReactionRealtimeNotifier>();
 
             // Persistence (UnitOfWork & Repositories)
             services.AddScoped<IUnitOfWork, UnitOfWork>();
