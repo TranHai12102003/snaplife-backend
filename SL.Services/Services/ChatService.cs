@@ -64,7 +64,8 @@ namespace SL.Services.Services
 
             var conversations = await _chatRepository.GetUserConversationsAsync(currentUserId, pageNumber, pageSize);
             var totalRecords = await _chatRepository.CountUserConversationsAsync(currentUserId);
-            var totalUnread = await _chatRepository.GetTotalUnreadCountForUserAsync(currentUserId);
+            var blockedList = await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId);
+            var totalUnread = await _chatRepository.GetTotalUnreadCountForUserAsync(currentUserId, blockedList);
 
             if (conversations.Count == 0)
             {
@@ -78,7 +79,7 @@ namespace SL.Services.Services
 
             var conversationIds = conversations.Select(c => c.Id).ToList();
             var unreadMap = await _chatRepository.GetUnreadCountsForUserAsync(currentUserId, conversationIds);
-            var blockedIds = new HashSet<string>(await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId));
+            var blockedIds = new HashSet<string>(blockedList);
             var friendIds = new HashSet<string>(await _relationshipRepository.GetFriendIdsAsync(currentUserId));
 
             var otherUserIds = conversations

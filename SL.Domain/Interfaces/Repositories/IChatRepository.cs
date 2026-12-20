@@ -9,7 +9,7 @@ namespace SL.Domain.Interfaces.Repositories
         Task<List<Conversation>> GetUserConversationsAsync(string userId, int pageNumber, int pageSize);
         Task<long> CountUserConversationsAsync(string userId);
         Task<Dictionary<long, int>> GetUnreadCountsForUserAsync(string userId, IReadOnlyCollection<long> conversationIds);
-        Task<int> GetTotalUnreadCountForUserAsync(string userId);
+        Task<int> GetTotalUnreadCountForUserAsync(string userId, IReadOnlyCollection<string>? blockedUserIds = null);
         Task AddConversationAsync(Conversation conversation);
 
         Task<ConversationParticipant?> GetParticipantAsync(long conversationId, string userId);
