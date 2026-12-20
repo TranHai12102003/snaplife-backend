@@ -26,4 +26,18 @@ namespace SL.Domain.Configurations
     {
         public int OTPConfirmEmailExpiryMinutes { get; set; }
     }
+
+    public class CloudinarySettings
+    {
+        public const string SectionName = "Cloudinary";
+        public string CloudName { get; set; } = string.Empty;
+        public string ApiKey { get; set; } = string.Empty;
+        public string ApiSecret { get; set; } = string.Empty;
+        public string BaseFolder { get; set; } = "snaplife";
+
+        public bool IsConfigured =>
+            !string.IsNullOrWhiteSpace(CloudName) &&
+            !string.IsNullOrWhiteSpace(ApiKey) &&
+            !string.IsNullOrWhiteSpace(ApiSecret);
+    }
 }

@@ -28,6 +28,10 @@ msbuild.wrn
 ## Uploaded and temporary files (optional keep gitkeep)
 AppData/Files/Temp/*
 !AppData/Files/Temp/.gitkeep
+SL.WebApi/wwwroot/uploads/
+
+## Local secret overrides (never commit)
+**/appsettings.Local.json
 
 # OS generated files
 .DS_Store

@@ -41,6 +41,7 @@ namespace SL.Infrastructures
             // Settings
             services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
             services.Configure<BinaryPermissionOptions>(configuration.GetSection(BinaryPermissionOptions.SectionName));
+            services.Configure<CloudinarySettings>(configuration.GetSection(CloudinarySettings.SectionName));
 
             // Http Context & Security Adapters
             services.AddHttpContextAccessor();
@@ -50,7 +51,19 @@ namespace SL.Infrastructures
             services.AddScoped<ICurrentUserService, CurrentUserService>();
             services.AddSingleton<ITokenService, JwtTokenService>();
             services.AddScoped<IIdentityService, IdentityService>();
-            services.AddScoped<IFileStorageService, LocalFileStorageService>();
+            services.AddScoped<LocalFileStorageService>();
+
+            var cloudinarySettings = configuration
+                .GetSection(CloudinarySettings.SectionName)
+                .Get<CloudinarySettings>();
+            if (cloudinarySettings?.IsConfigured == true)
+            {
+                services.AddScoped<IFileStorageService, CloudinaryFileStorageService>();
+            }
+            else
+            {
+                services.AddScoped<IFileStorageService>(sp => sp.GetRequiredService<LocalFileStorageService>());
+            }
             services.AddScoped<IChatRealtimeNotifier, NoOpChatRealtimeNotifier>();
             services.AddScoped<IReactionRealtimeNotifier, NoOpReactionRealtimeNotifier>();
 
