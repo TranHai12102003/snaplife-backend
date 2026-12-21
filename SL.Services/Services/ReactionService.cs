@@ -54,6 +54,15 @@ namespace SL.Services.Services
                 return new ReactionActionResponse { IsSuccess = false, Message = "Snap not found." };
             }
 
+            if (post.UserId == currentUserId)
+            {
+                return new ReactionActionResponse
+                {
+                    IsSuccess = false,
+                    Message = "Bạn không thể tự thả biểu cảm vào bài Snap của chính mình."
+                };
+            }
+
             if (!await CanViewPostAsync(post, currentUserId))
             {
                 return new ReactionActionResponse { IsSuccess = false, Message = "You are not authorized to react to this Snap." };
@@ -148,13 +157,20 @@ namespace SL.Services.Services
 
         public async Task<List<ReactionItemVModel>> GetPostReactionsAsync(long postId)
         {
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new List<ReactionItemVModel>();
+            }
+
             var post = await _postRepository.GetByIdAsync(postId);
             if (post == null || post.IsActive != true)
             {
                 return new List<ReactionItemVModel>();
             }
 
-            if (!await CanViewPostAsync(post, _currentUser.UserId))
+            // Locket-style strict privacy: only the post owner can view who reacted
+            if (post.UserId != currentUserId)
             {
                 return new List<ReactionItemVModel>();
             }
@@ -202,32 +218,13 @@ namespace SL.Services.Services
         {
             try
             {
+                // Locket-style strict privacy: only notify post owner (for live Activity Pill)
+                // and the actor (for multi-device UserReaction sync).
                 var targetIds = new HashSet<string>(StringComparer.Ordinal)
                 {
                     post.UserId,
                     actorId
                 };
-
-                if (post.Privacy != PrivacyLevel.Private && post.GroupId == null)
-                {
-                    var authorFriendIds = await _relationshipRepository.GetFriendIdsAsync(post.UserId);
-                    var authorBlockedIds = new HashSet<string>(
-                        await _relationshipRepository.GetBlockedUserIdsAsync(post.UserId),
-                        StringComparer.Ordinal);
-                    var actorBlockedIds = string.Equals(actorId, post.UserId, StringComparison.Ordinal)
-                        ? authorBlockedIds
-                        : new HashSet<string>(
-                            await _relationshipRepository.GetBlockedUserIdsAsync(actorId),
-                            StringComparer.Ordinal);
-
-                    foreach (var friendId in authorFriendIds)
-                    {
-                        if (!authorBlockedIds.Contains(friendId) && !actorBlockedIds.Contains(friendId))
-                        {
-                            targetIds.Add(friendId);
-                        }
-                    }
-                }
 
                 await _realtimeNotifier.NotifyPostReactionUpdatedAsync(
                     targetIds,

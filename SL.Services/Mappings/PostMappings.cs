@@ -99,12 +99,12 @@ namespace SL.Services.Mappings
                 ExpenseCategoryName = post.ExpenseCategory?.Name,
                 ShowAmountToFriends = post.ShowAmountToFriends,
                 GroupId = post.GroupId,
-                LikeCount = post.LikeCount,
+                LikeCount = isSelf ? post.LikeCount : 0,
                 CommentCount = post.CommentCount,
                 ShareCount = post.ShareCount,
                 IsOwner = isSelf,
-                UserReaction = userReaction,
-                TopReactions = topReactions ?? new List<ReactionType>()
+                UserReaction = isSelf ? null : userReaction,
+                TopReactions = isSelf ? (topReactions ?? new List<ReactionType>()) : new List<ReactionType>()
             };
         }
     }
