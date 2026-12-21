@@ -79,7 +79,8 @@ namespace SL.Tests.Services
             Assert.Null(item.Amount); // Hidden for friend
             Assert.Equal("Ăn trưa", item.ExpenseCategoryName);
             Assert.Equal(ReactionType.Love, item.UserReaction);
-            Assert.Equal(2, item.TopReactions.Count);
+            Assert.Equal(0, item.LikeCount); // Hidden from non-owner (Locket privacy)
+            Assert.Empty(item.TopReactions); // Hidden from non-owner (Locket privacy)
         }
 
         [Fact]

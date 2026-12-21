@@ -31,12 +31,37 @@ namespace SL.Tests.Services
             _notifierMock.Object);
 
         [Fact]
-        public async Task ReactToPostAsync_AddReaction_BroadcastsToAuthorFriendsExcludingBlocked()
+        public async Task ReactToPostAsync_WhenOwnerReactsToOwnPost_IsRejected()
+        {
+            const string ownerId = "owner-1";
+
+            _currentUserMock.Setup(x => x.UserId).Returns(ownerId);
+            _postRepoMock.Setup(x => x.GetByIdAsync(20))
+                .ReturnsAsync(new Post
+                {
+                    Id = 20,
+                    UserId = ownerId,
+                    Privacy = PrivacyLevel.Friends,
+                    LikeCount = 0,
+                    IsActive = true
+                });
+
+            var sut = CreateSut();
+            var res = await sut.ReactToPostAsync(20, new ReactionRequest { Type = ReactionType.Love });
+
+            Assert.False(res.IsSuccess);
+            _reactionRepoMock.Verify(x => x.AddAsync(It.IsAny<Reaction>()), Times.Never);
+            _notifierMock.Verify(x => x.NotifyPostReactionUpdatedAsync(
+                It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<PostReactionUpdatedEvent>(),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task ReactToPostAsync_AddReaction_BroadcastsOnlyToAuthorAndActor()
         {
             const string actorId = "friend-1";
             const string authorId = "author-1";
-            const string mutualFriendId = "friend-2";
-            const string blockedFriendId = "blocked-3";
 
             _currentUserMock.Setup(x => x.UserId).Returns(actorId);
             _postRepoMock.Setup(x => x.GetByIdAsync(10))
@@ -51,12 +76,6 @@ namespace SL.Tests.Services
 
             _relationshipRepoMock.Setup(x => x.IsBlockedAsync(actorId, authorId)).ReturnsAsync(false);
             _relationshipRepoMock.Setup(x => x.IsFriendAsync(actorId, authorId)).ReturnsAsync(true);
-            _relationshipRepoMock.Setup(x => x.GetFriendIdsAsync(authorId))
-                .ReturnsAsync(new List<string> { actorId, mutualFriendId, blockedFriendId });
-            _relationshipRepoMock.Setup(x => x.GetBlockedUserIdsAsync(authorId))
-                .ReturnsAsync(new List<string> { blockedFriendId });
-            _relationshipRepoMock.Setup(x => x.GetBlockedUserIdsAsync(actorId))
-                .ReturnsAsync(new List<string>());
 
             _reactionRepoMock.Setup(x => x.GetUserReactionAsync(actorId, ReactionTargetType.Post, 10))
                 .ReturnsAsync((Reaction?)null);
@@ -75,10 +94,9 @@ namespace SL.Tests.Services
 
             _notifierMock.Verify(x => x.NotifyPostReactionUpdatedAsync(
                 It.Is<IReadOnlyCollection<string>>(ids =>
+                    ids.Count == 2 &&
                     ids.Contains(authorId) &&
-                    ids.Contains(actorId) &&
-                    ids.Contains(mutualFriendId) &&
-                    !ids.Contains(blockedFriendId)),
+                    ids.Contains(actorId)),
                 It.Is<PostReactionUpdatedEvent>(e =>
                     e.PostId == 10 &&
                     e.PostAuthorId == authorId &&
@@ -117,12 +135,10 @@ namespace SL.Tests.Services
             _postRepoMock.Setup(x => x.GetByIdAsync(10)).ReturnsAsync(post);
             _relationshipRepoMock.Setup(x => x.IsBlockedAsync(actorId, authorId)).ReturnsAsync(false);
             _relationshipRepoMock.Setup(x => x.IsFriendAsync(actorId, authorId)).ReturnsAsync(true);
-            _relationshipRepoMock.Setup(x => x.GetFriendIdsAsync(authorId)).ReturnsAsync(new List<string> { actorId });
-            _relationshipRepoMock.Setup(x => x.GetBlockedUserIdsAsync(It.IsAny<string>())).ReturnsAsync(new List<string>());
             _reactionRepoMock.Setup(x => x.GetUserReactionAsync(actorId, ReactionTargetType.Post, 10))
                 .ReturnsAsync(existing);
 
-            // 1) Update Like -> Fire
+            // 1) Update Like -> Wow
             _reactionRepoMock.Setup(x => x.GetTopReactionTypesAsync(10, 3))
                 .ReturnsAsync(new List<ReactionType> { ReactionType.Wow });
 
@@ -132,7 +148,7 @@ namespace SL.Tests.Services
             Assert.Equal(ReactionType.Wow, updateRes.CurrentReaction);
             Assert.Equal(1, updateRes.TotalReactions);
 
-            // 2) Remove Fire (toggle same type)
+            // 2) Remove Wow (toggle same type)
             _reactionRepoMock.Setup(x => x.GetTopReactionTypesAsync(10, 3))
                 .ReturnsAsync(new List<ReactionType>());
 
@@ -153,35 +169,30 @@ namespace SL.Tests.Services
         }
 
         [Fact]
-        public async Task ReactToPostAsync_PrivatePost_OnlyBroadcastsToOwner()
+        public async Task GetPostReactionsAsync_ReturnsEmptyForNonOwner_AndReturnsListForOwner()
         {
-            const string ownerId = "owner-1";
+            const string authorId = "author-1";
+            const string friendId = "friend-1";
 
-            _currentUserMock.Setup(x => x.UserId).Returns(ownerId);
-            _postRepoMock.Setup(x => x.GetByIdAsync(20))
-                .ReturnsAsync(new Post
+            _postRepoMock.Setup(x => x.GetByIdAsync(10))
+                .ReturnsAsync(new Post { Id = 10, UserId = authorId, Privacy = PrivacyLevel.Friends, IsActive = true });
+
+            _reactionRepoMock.Setup(x => x.GetPostReactionsWithUsersAsync(10))
+                .ReturnsAsync(new List<ReactionWithUser>
                 {
-                    Id = 20,
-                    UserId = ownerId,
-                    Privacy = PrivacyLevel.Private,
-                    LikeCount = 0,
-                    IsActive = true
+                    new(new Reaction { Id = 1, UserId = friendId, Type = ReactionType.Like }, new AppUser { Id = friendId, UserName = "friend1" })
                 });
 
-            _reactionRepoMock.Setup(x => x.GetUserReactionAsync(ownerId, ReactionTargetType.Post, 20))
-                .ReturnsAsync((Reaction?)null);
-            _reactionRepoMock.Setup(x => x.GetTopReactionTypesAsync(20, 3))
-                .ReturnsAsync(new List<ReactionType> { ReactionType.Love });
-
+            // Non-owner receives empty list
+            _currentUserMock.Setup(x => x.UserId).Returns(friendId);
             var sut = CreateSut();
-            var res = await sut.ReactToPostAsync(20, new ReactionRequest { Type = ReactionType.Love });
+            var friendResult = await sut.GetPostReactionsAsync(10);
+            Assert.Empty(friendResult);
 
-            Assert.True(res.IsSuccess);
-            _relationshipRepoMock.Verify(x => x.GetFriendIdsAsync(It.IsAny<string>()), Times.Never);
-            _notifierMock.Verify(x => x.NotifyPostReactionUpdatedAsync(
-                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains(ownerId)),
-                It.Is<PostReactionUpdatedEvent>(e => e.PostId == 20 && e.TotalReactions == 1),
-                It.IsAny<CancellationToken>()), Times.Once);
+            // Owner receives full reaction list
+            _currentUserMock.Setup(x => x.UserId).Returns(authorId);
+            var ownerResult = await sut.GetPostReactionsAsync(10);
+            Assert.Single(ownerResult);
         }
     }
 }
