@@ -139,7 +139,12 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMemoryCache();
 
 // Real-time Chat SignalR Hub (Phase C-3)
-builder.Services.AddSignalR()
+builder.Services.AddSignalR(options =>
+{
+    // Match frontend 60s timeout to prevent false disconnects over tunnels & throttled background tabs
+    options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    options.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
+})
     .AddJsonProtocol(options =>
     {
         options.PayloadSerializerOptions.PropertyNamingPolicy = null;
