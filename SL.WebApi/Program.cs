@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -87,6 +88,14 @@ builder.Services.AddSwaggerGen(setup =>
     });
 });
 
+// Forwarded headers for cloud TLS reverse proxies (e.g., Render)
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // CORS (supports Web & Mobile SignalR WebSocket/LongPolling + credentials)
 builder.Services.AddCors(options =>
 {
@@ -163,26 +172,42 @@ var activeStorageProvider = builder.Configuration
     : "Local";
 app.Logger.LogInformation("Active file storage provider: {StorageProvider}", activeStorageProvider);
 
-if (app.Environment.IsDevelopment())
+var autoSeedRoles = builder.Configuration.GetValue("Database:AutoSeedRoles", true);
+if (autoSeedRoles)
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<AspNetRoles>>();
-    await PermissionRoleSeeder.SeedAsync(roleManager);
+    try
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<AspNetRoles>>();
+        await PermissionRoleSeeder.SeedAsync(roleManager);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Failed to seed default roles/permissions on startup. Verify ConnectionStrings:SnapLifeDatabase.");
+    }
 }
 
+app.UseForwardedHeaders();
 app.UseMiddleware<ErrorHandlerMiddleware>();
 
-app.UseSwagger();
-app.UseSwaggerUI();
-
-string urlSwagger = builder.Configuration["Url:WebApi"] + "/swagger/index.html";
-app.MapGet("/", async context =>
+var enableSwagger = app.Environment.IsDevelopment() || builder.Configuration.GetValue("Swagger:Enabled", false);
+if (enableSwagger)
 {
-    await context.Response.WriteAsync("<h1>Welcome to SnapLife WebAPI!!!</h1>" +
-        "<h4>You can access to the <a href='" + urlSwagger + "'>" + urlSwagger + "</a> and see all the APIs</h4>");
-});
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
-if (!app.Environment.IsDevelopment())
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "ok",
+    utc = DateTime.UtcNow
+}));
+
+app.MapGet("/", () => Results.Content(
+    "<h1>Welcome to SnapLife WebAPI!</h1><h4><a href='/swagger/index.html'>Swagger UI</a> | <a href='/health'>Health Check</a></h4>",
+    "text/html"));
+
+if (builder.Configuration.GetValue("EnableHttpsRedirection", false))
 {
     app.UseHttpsRedirection();
 }

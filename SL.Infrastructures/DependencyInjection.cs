@@ -21,9 +21,18 @@ namespace SL.Infrastructures
     {
         public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
         {
-            // Database Context
+            // Database Context (resilient SQL Server retry for remote hosts such as Somee)
             services.AddDbContext<SnapLifeContext>(opt =>
-                opt.UseSqlServer(configuration.GetConnectionString("SnapLifeDatabase")));
+                opt.UseSqlServer(
+                    configuration.GetConnectionString("SnapLifeDatabase"),
+                    sqlOptions =>
+                    {
+                        sqlOptions.EnableRetryOnFailure(
+                            maxRetryCount: 3,
+                            maxRetryDelay: TimeSpan.FromSeconds(5),
+                            errorNumbersToAdd: null);
+                        sqlOptions.CommandTimeout(30);
+                    }));
 
             // ASP.NET Core Identity
             services.AddIdentityCore<AspNetUsers>(options =>

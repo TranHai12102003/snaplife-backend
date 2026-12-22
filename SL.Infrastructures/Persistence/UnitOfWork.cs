@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using SL.Domain.Interfaces.Repositories;
 using SL.Infrastructures.EntityFramework;
 
@@ -25,17 +26,21 @@ namespace SL.Infrastructures.Persistence
                 return;
             }
 
-            await using var transaction = await _context.Database.BeginTransactionAsync(ct);
-            try
+            var strategy = _context.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
             {
-                await action();
-                await transaction.CommitAsync(ct);
-            }
-            catch
-            {
-                await transaction.RollbackAsync(ct);
-                throw;
-            }
+                await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+                try
+                {
+                    await action();
+                    await transaction.CommitAsync(ct);
+                }
+                catch
+                {
+                    await transaction.RollbackAsync(ct);
+                    throw;
+                }
+            });
         }
     }
 }
