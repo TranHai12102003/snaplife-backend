@@ -1,0 +1,25 @@
+# Version control & IDE metadata
+**/.git
+**/.gitignore
+**/.vs
+**/.vscode
+**/*.user
+**/*.suo
+
+# Build artifacts
+**/bin
+**/obj
+**/out
+
+# Test & legacy projects not needed in production container
+SL.Tests/
+SnapLife/
+
+# Never bake local secrets or local uploaded media into Docker image
+**/appsettings.Local.json
+SL.WebApi/wwwroot/uploads/
+AppData/
+
+# Documentation & scripts
+**/*.md
+*.ps1

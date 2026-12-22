@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: snaplife-backend
+    runtime: docker
+    plan: free
+    region: virginia
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: Swagger__Enabled
+        value: "true"
+      - key: Database__AutoSeedRoles
+        value: "true"
+      - key: ConnectionStrings__SnapLifeDatabase
+        sync: false
+      - key: Jwt__Key
+        sync: false
+      - key: Jwt__Issuer
+        value: SnapLife
+      - key: Jwt__Audience
+        value: SnapLifeUsers
+      - key: Jwt__ExpiryMinutes
+        value: "360"
+      - key: Cloudinary__CloudName
+        sync: false
+      - key: Cloudinary__ApiKey
+        sync: false
+      - key: Cloudinary__ApiSecret
+        sync: false
+      - key: Cloudinary__BaseFolder
+        value: snaplife
