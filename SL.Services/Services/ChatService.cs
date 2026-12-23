@@ -795,7 +795,8 @@ namespace SL.Services.Services
                         .Select(pm => pm.File?.FilePath)
                         .FirstOrDefault(fp => !string.IsNullOrEmpty(fp));
 
-                    var canRevealAmount = post.IsExpense && (post.ShowAmountToFriends || post.UserId == viewerUserId);
+                    var isPostOwner = !string.IsNullOrEmpty(viewerUserId) && post.UserId == viewerUserId;
+                    var showOwnerExpense = isPostOwner && post.IsExpense;
 
                     repliedPostVm = new RepliedPostSnapshotVModel
                     {
@@ -808,10 +809,10 @@ namespace SL.Services.Services
                         AuthorUserName = postAuthor?.UserName,
                         AuthorAvatarUrl = postAuthor?.AvatarUrl,
                         PostCreatedDate = post.CreatedDate,
-                        IsExpense = post.IsExpense,
-                        FoodName = post.IsExpense ? (post.FoodName ?? post.ExpenseCategory?.Name) : null,
-                        Amount = canRevealAmount ? post.Amount : null,
-                        Currency = post.IsExpense ? post.Currency : null
+                        IsExpense = showOwnerExpense,
+                        FoodName = showOwnerExpense ? (post.FoodName ?? post.ExpenseCategory?.Name) : null,
+                        Amount = showOwnerExpense ? post.Amount : null,
+                        Currency = showOwnerExpense ? post.Currency : null
                     };
                 }
             }

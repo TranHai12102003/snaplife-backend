@@ -4,6 +4,7 @@ namespace SL.Domain.VModels.Post
 {
     public class PostFilterVModel : BaseFilterParams
     {
+        public string? AuthorId { get; set; }
         public bool? IsExpenseOnly { get; set; }
         public long? GroupId { get; set; }
         public long? ExpenseCategoryId { get; set; }

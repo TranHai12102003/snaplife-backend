@@ -67,5 +67,79 @@ namespace SL.Tests.Services
             Assert.Equal(60.0, summary.Categories[0].Percentage);
             Assert.Equal(40.0, summary.Categories[1].Percentage);
         }
+
+        [Fact]
+        public async Task GetFoodCalendarAsync_ReturnsAllSnapItemsWithinSameDay()
+        {
+            const string userId = "user-1";
+            var start = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+            var end = start.AddMonths(1).AddTicks(-1);
+
+            _currentUserMock.Setup(x => x.UserId).Returns(userId);
+            _expenseRepoMock.Setup(x => x.GetExpensePostsInRangeAsync(userId, start, end, true))
+                .ReturnsAsync(new List<Post>
+                {
+                    new()
+                    {
+                        Id = 10,
+                        UserId = userId,
+                        IsExpense = true,
+                        Amount = 45000,
+                        Currency = "VND",
+                        FoodName = "Phở bò",
+                        LocationName = "Lò Đúc, Hai Bà Trưng",
+                        ExpenseCategory = new ExpenseCategory { Id = 1, Name = "Ăn sáng" },
+                        CreatedDate = new DateTime(2026, 9, 5, 1, 30, 0, DateTimeKind.Utc),
+                        PostMedias = new List<PostMedia>
+                        {
+                            new() { Id = 1, DisplayOrder = 0, File = new SysFile { Id = 1, FilePath = "/snaps/pho.jpg" } }
+                        }
+                    },
+                    new()
+                    {
+                        Id = 11,
+                        UserId = userId,
+                        IsExpense = true,
+                        Amount = 55000,
+                        Currency = "VND",
+                        FoodName = "Cà phê muối",
+                        ExpenseCategory = new ExpenseCategory { Id = 4, Name = "Cà phê" },
+                        CreatedDate = new DateTime(2026, 9, 5, 6, 0, 0, DateTimeKind.Utc),
+                        PostMedias = new List<PostMedia>
+                        {
+                            new() { Id = 2, DisplayOrder = 0, File = new SysFile { Id = 2, FilePath = "/snaps/coffee.jpg" } }
+                        }
+                    },
+                    new()
+                    {
+                        Id = 12,
+                        UserId = userId,
+                        IsExpense = true,
+                        Amount = 30000,
+                        Currency = "VND",
+                        FoodName = "Bánh mì",
+                        ExpenseCategory = new ExpenseCategory { Id = 3, Name = "Ăn vặt" },
+                        CreatedDate = new DateTime(2026, 9, 5, 10, 0, 0, DateTimeKind.Utc),
+                        PostMedias = new List<PostMedia>()
+                    }
+                });
+
+            var sut = CreateSut();
+            var days = await sut.GetFoodCalendarAsync(2026, 9);
+
+            var day = Assert.Single(days);
+            Assert.Equal(new DateOnly(2026, 9, 5), day.Date);
+            Assert.Equal(130000, day.TotalAmount);
+            Assert.Equal(3, day.Count);
+            Assert.Equal("/snaps/pho.jpg", day.ThumbnailUrl);
+            Assert.Equal(3, day.Items.Count);
+            Assert.Equal(10, day.Items[0].PostId);
+            Assert.Equal("/snaps/pho.jpg", day.Items[0].ThumbnailUrl);
+            Assert.Equal(11, day.Items[1].PostId);
+            Assert.Equal("/snaps/coffee.jpg", day.Items[1].ThumbnailUrl);
+            Assert.Equal(12, day.Items[2].PostId);
+            Assert.Null(day.Items[2].ThumbnailUrl);
+            Assert.Equal("Bánh mì", day.Items[2].FoodName);
+        }
     }
 }
