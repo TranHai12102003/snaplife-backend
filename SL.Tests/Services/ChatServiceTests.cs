@@ -133,7 +133,9 @@ namespace SL.Tests.Services
             Assert.False(data.Message.RepliedPost!.IsUnavailable);
             Assert.Equal("/uploads/snaps/xoi.jpg", data.Message.RepliedPost.ThumbnailUrl);
             Assert.Equal("No tới chiều", data.Message.RepliedPost.Caption);
-            Assert.Null(data.Message.RepliedPost.Amount); // Hidden because ShowAmountToFriends = false and viewer != author
+            Assert.False(data.Message.RepliedPost.IsExpense); // Personal expense hidden from non-owner
+            Assert.Null(data.Message.RepliedPost.Amount);
+            Assert.Null(data.Message.RepliedPost.FoodName);
 
             Assert.NotNull(capturedConversation);
             Assert.Equal(99, capturedConversation!.LastMessageId);

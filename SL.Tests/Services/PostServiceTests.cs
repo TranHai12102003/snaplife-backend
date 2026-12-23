@@ -27,7 +27,7 @@ namespace SL.Tests.Services
             _currentUserMock.Object);
 
         [Fact]
-        public async Task GetFriendsFeedAsync_HidesAmountForFriendWhenShowAmountIsFalse_AndIncludesCategoryName()
+        public async Task GetFriendsFeedAsync_AlwaysHidesAllExpenseDetailsForFriend_EvenWhenLegacyShowAmountIsTrue()
         {
             const string viewerId = "viewer-1";
             const string friendId = "friend-2";
@@ -41,13 +41,16 @@ namespace SL.Tests.Services
                 Id = 101,
                 UserId = friendId,
                 Content = "Bữa trưa ngon #lunch",
+                LocationName = "Lò Đúc, Hai Bà Trưng, Hà Nội",
+                Latitude = 21.0152,
+                Longitude = 105.8568,
                 Privacy = PrivacyLevel.Friends,
                 IsExpense = true,
                 Amount = 65000,
                 FoodName = "Bún chả",
                 ExpenseCategoryId = 2,
                 ExpenseCategory = new ExpenseCategory { Id = 2, Name = "Ăn trưa" },
-                ShowAmountToFriends = false,
+                ShowAmountToFriends = true,
                 IsActive = true
             };
 
@@ -76,11 +79,64 @@ namespace SL.Tests.Services
 
             Assert.Equal(1, result.TotalRecords);
             var item = Assert.Single(result.Records);
-            Assert.Null(item.Amount); // Hidden for friend
-            Assert.Equal("Ăn trưa", item.ExpenseCategoryName);
+            Assert.False(item.IsExpense);
+            Assert.Null(item.Amount);
+            Assert.Null(item.FoodName);
+            Assert.Null(item.ExpenseCategoryId);
+            Assert.Null(item.ExpenseCategoryName);
+            Assert.False(item.ShowAmountToFriends);
+            Assert.Equal(21.0152, item.Latitude); // Shared for Snap Map
+            Assert.Equal(105.8568, item.Longitude);
             Assert.Equal(ReactionType.Love, item.UserReaction);
             Assert.Equal(0, item.LikeCount); // Hidden from non-owner (Locket privacy)
             Assert.Empty(item.TopReactions); // Hidden from non-owner (Locket privacy)
+        }
+
+        [Fact]
+        public async Task GetFriendsFeedAsync_WhenAuthorIdFilterIsValidFriend_NarrowsQueryToThatAuthor()
+        {
+            const string viewerId = "viewer-1";
+            const string friendA = "friend-a";
+            const string friendB = "friend-b";
+
+            _currentUserMock.Setup(x => x.UserId).Returns(viewerId);
+            _relationshipRepoMock.Setup(x => x.GetFriendIdsAsync(viewerId)).ReturnsAsync(new List<string> { friendA, friendB });
+            _relationshipRepoMock.Setup(x => x.GetBlockedUserIdsAsync(viewerId)).ReturnsAsync(new List<string>());
+
+            IReadOnlyCollection<string>? capturedAuthors = null;
+            _postRepoMock.Setup(x => x.GetFriendsFeedAsync(
+                    viewerId,
+                    It.IsAny<IReadOnlyCollection<string>>(),
+                    It.IsAny<IReadOnlyCollection<string>>(),
+                    It.IsAny<PostFilterVModel>()))
+                .Callback<string, IReadOnlyCollection<string>, IReadOnlyCollection<string>, PostFilterVModel>((_, authors, _, _) => capturedAuthors = authors)
+                .ReturnsAsync((0L, new List<Post>()));
+
+            var sut = CreateSut();
+            await sut.GetFriendsFeedAsync(new PostFilterVModel { AuthorId = friendA });
+
+            Assert.NotNull(capturedAuthors);
+            Assert.Equal(new[] { friendA }, capturedAuthors);
+        }
+
+        [Fact]
+        public async Task GetFriendsFeedAsync_WhenAuthorIdFilterIsStranger_ReturnsEmptyWithoutQueryingPosts()
+        {
+            const string viewerId = "viewer-1";
+            _currentUserMock.Setup(x => x.UserId).Returns(viewerId);
+            _relationshipRepoMock.Setup(x => x.GetFriendIdsAsync(viewerId)).ReturnsAsync(new List<string> { "friend-a" });
+            _relationshipRepoMock.Setup(x => x.GetBlockedUserIdsAsync(viewerId)).ReturnsAsync(new List<string>());
+
+            var sut = CreateSut();
+            var result = await sut.GetFriendsFeedAsync(new PostFilterVModel { AuthorId = "stranger-99" });
+
+            Assert.Equal(0, result.TotalRecords);
+            Assert.Empty(result.Records);
+            _postRepoMock.Verify(x => x.GetFriendsFeedAsync(
+                It.IsAny<string>(),
+                It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<PostFilterVModel>()), Times.Never);
         }
 
         [Fact]

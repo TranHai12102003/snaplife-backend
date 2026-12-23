@@ -211,6 +211,25 @@ namespace SL.Services.Services
                         .Distinct()
                         .ToList();
 
+                    var items = g
+                        .OrderBy(p => p.CreatedDate)
+                        .Select(p => new FoodCalendarSnapItemVModel
+                        {
+                            PostId = p.Id,
+                            ThumbnailUrl = p.PostMedias
+                                .Where(pm => pm.File != null && !string.IsNullOrEmpty(pm.File.FilePath))
+                                .OrderBy(pm => pm.DisplayOrder)
+                                .Select(pm => pm.File!.FilePath)
+                                .FirstOrDefault(),
+                            FoodName = p.FoodName,
+                            CategoryName = p.ExpenseCategory?.Name,
+                            Amount = p.Amount ?? 0,
+                            Currency = string.IsNullOrWhiteSpace(p.Currency) ? "VND" : p.Currency,
+                            LocationName = p.LocationName,
+                            CreatedDate = p.CreatedDate!.Value
+                        })
+                        .ToList();
+
                     return new FoodCalendarDayVModel
                     {
                         Date = g.Key,
@@ -218,7 +237,8 @@ namespace SL.Services.Services
                         Currency = "VND",
                         Count = g.Count(),
                         ThumbnailUrl = thumbUrl,
-                        FoodNames = foodNames
+                        FoodNames = foodNames,
+                        Items = items
                     };
                 })
                 .OrderBy(d => d.Date)

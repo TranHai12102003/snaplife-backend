@@ -135,7 +135,7 @@ namespace SL.Services.Services
             post.Currency = request.Currency ?? "VND";
             post.FoodName = request.IsExpense ? request.FoodName : null;
             post.ExpenseCategoryId = request.IsExpense ? request.ExpenseCategoryId : null;
-            post.ShowAmountToFriends = request.ShowAmountToFriends;
+            post.ShowAmountToFriends = false;
             post.UpdatedDate = DateTime.UtcNow;
             post.UpdatedBy = currentUserId;
 
@@ -253,6 +253,21 @@ namespace SL.Services.Services
             var friendIds = await _relationshipRepository.GetFriendIdsAsync(currentUserId);
             var feedAuthorIds = new HashSet<string>(friendIds) { currentUserId };
             var blockedUserIds = await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId);
+
+            if (!string.IsNullOrWhiteSpace(filter.AuthorId))
+            {
+                var targetAuthorId = filter.AuthorId.Trim();
+                if (!feedAuthorIds.Contains(targetAuthorId) || blockedUserIds.Contains(targetAuthorId))
+                {
+                    return new PaginationModel<PostDetailVModel>
+                    {
+                        TotalRecords = 0,
+                        Records = new List<PostDetailVModel>()
+                    };
+                }
+
+                feedAuthorIds = new HashSet<string> { targetAuthorId };
+            }
 
             var (totalRecords, posts) = await _postRepository.GetFriendsFeedAsync(
                 currentUserId, feedAuthorIds, blockedUserIds, filter);

@@ -23,7 +23,7 @@ namespace SL.Services.Mappings
                 Currency = request.Currency ?? "VND",
                 FoodName = request.IsExpense ? request.FoodName : null,
                 ExpenseCategoryId = request.IsExpense ? request.ExpenseCategoryId : null,
-                ShowAmountToFriends = request.ShowAmountToFriends,
+                ShowAmountToFriends = false,
                 GroupId = request.GroupId,
                 CreatedDate = DateTime.UtcNow,
                 CreatedBy = userId,
@@ -52,12 +52,6 @@ namespace SL.Services.Mappings
             List<ReactionType>? topReactions = null)
         {
             bool isSelf = !string.IsNullOrEmpty(currentUserId) && currentUserId == post.UserId;
-
-            decimal? displayAmount = post.Amount;
-            if (post.IsExpense && !post.ShowAmountToFriends && !isSelf)
-            {
-                displayAmount = null;
-            }
 
             return new PostDetailVModel
             {
@@ -91,13 +85,13 @@ namespace SL.Services.Mappings
                         .Where(t => !string.IsNullOrEmpty(t))
                         .ToList()
                     : new List<string>(),
-                IsExpense = post.IsExpense,
-                Amount = displayAmount,
-                Currency = post.Currency,
-                FoodName = post.FoodName,
-                ExpenseCategoryId = post.ExpenseCategoryId,
-                ExpenseCategoryName = post.ExpenseCategory?.Name,
-                ShowAmountToFriends = post.ShowAmountToFriends,
+                IsExpense = isSelf && post.IsExpense,
+                Amount = isSelf && post.IsExpense ? post.Amount : null,
+                Currency = isSelf && post.IsExpense ? post.Currency : null,
+                FoodName = isSelf && post.IsExpense ? post.FoodName : null,
+                ExpenseCategoryId = isSelf && post.IsExpense ? post.ExpenseCategoryId : null,
+                ExpenseCategoryName = isSelf && post.IsExpense ? post.ExpenseCategory?.Name : null,
+                ShowAmountToFriends = false,
                 GroupId = post.GroupId,
                 LikeCount = isSelf ? post.LikeCount : 0,
                 CommentCount = post.CommentCount,
