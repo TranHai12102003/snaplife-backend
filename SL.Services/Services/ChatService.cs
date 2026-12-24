@@ -713,6 +713,12 @@ namespace SL.Services.Services
                 return await _relationshipRepository.IsFriendAsync(viewerId, post.UserId);
             }
 
+            if (post.Privacy == PrivacyLevel.SpecificFriends)
+            {
+                return await _relationshipRepository.IsFriendAsync(viewerId, post.UserId)
+                    && post.PostRecipients.Any(r => r.UserId == viewerId);
+            }
+
             return true;
         }
 

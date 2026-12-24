@@ -22,12 +22,16 @@ namespace SL.Infrastructures.Persistence.Repositories
             return _context.Posts.FindAsync(postId).AsTask();
         }
 
-        public Task<Post?> GetActiveByIdAsync(long postId, bool includeHashtags = false)
+        public Task<Post?> GetActiveByIdAsync(long postId, bool includeHashtags = false, bool includeRecipients = false)
         {
             IQueryable<Post> query = _context.Posts;
             if (includeHashtags)
             {
                 query = query.Include(p => p.PostHashtags);
+            }
+            if (includeRecipients)
+            {
+                query = query.Include(p => p.PostRecipients);
             }
 
             return query.FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
@@ -38,11 +42,19 @@ namespace SL.Infrastructures.Persistence.Repositories
             return _context.Posts
                 .AsNoTracking()
                 .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostRecipients)
                 .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
                     .ThenInclude(pm => pm.File)
                 .Include(p => p.PostHashtags)
                     .ThenInclude(ph => ph.Hashtag)
                 .FirstOrDefaultAsync(p => p.Id == postId && p.IsActive == true);
+        }
+
+        public Task<bool> IsPostRecipientAsync(long postId, string userId)
+        {
+            return _context.PostRecipients
+                .AsNoTracking()
+                .AnyAsync(pr => pr.PostId == postId && pr.UserId == userId);
         }
 
         public async Task<(long TotalRecords, List<Post> Posts)> GetFriendsFeedAsync(
@@ -56,13 +68,18 @@ namespace SL.Infrastructures.Persistence.Repositories
                 .Where(BuildQueryable(filter))
                 .Where(p => p.GroupId == null)
                 .Where(p => !blockedUserIds.Contains(p.UserId) && feedAuthorIds.Contains(p.UserId))
-                .Where(p => p.UserId == currentUserId || p.Privacy == PrivacyLevel.Friends || p.Privacy == PrivacyLevel.Public);
+                .Where(p =>
+                    p.UserId == currentUserId
+                    || p.Privacy == PrivacyLevel.Friends
+                    || p.Privacy == PrivacyLevel.Public
+                    || (p.Privacy == PrivacyLevel.SpecificFriends && p.PostRecipients.Any(r => r.UserId == currentUserId)));
 
             // CountAsync before heavy Includes
             var totalRecords = await baseQuery.CountAsync();
 
             var posts = await baseQuery
                 .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostRecipients)
                 .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
                     .ThenInclude(pm => pm.File)
                 .Include(p => p.PostHashtags)
@@ -79,7 +96,8 @@ namespace SL.Infrastructures.Persistence.Repositories
             string targetUserId,
             bool isSelf,
             bool isFriend,
-            PostFilterVModel filter)
+            PostFilterVModel filter,
+            string? viewerUserId = null)
         {
             var baseQuery = _context.Posts
                 .AsNoTracking()
@@ -90,7 +108,12 @@ namespace SL.Infrastructures.Persistence.Repositories
             if (!isSelf)
             {
                 baseQuery = isFriend
-                    ? baseQuery.Where(p => p.Privacy == PrivacyLevel.Friends || p.Privacy == PrivacyLevel.Public)
+                    ? baseQuery.Where(p =>
+                        p.Privacy == PrivacyLevel.Friends
+                        || p.Privacy == PrivacyLevel.Public
+                        || (p.Privacy == PrivacyLevel.SpecificFriends
+                            && !string.IsNullOrEmpty(viewerUserId)
+                            && p.PostRecipients.Any(r => r.UserId == viewerUserId)))
                     : baseQuery.Where(p => p.Privacy == PrivacyLevel.Public);
             }
 
@@ -98,6 +121,7 @@ namespace SL.Infrastructures.Persistence.Repositories
 
             var posts = await baseQuery
                 .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostRecipients)
                 .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
                     .ThenInclude(pm => pm.File)
                 .Include(p => p.PostHashtags)
@@ -213,6 +237,16 @@ namespace SL.Infrastructures.Persistence.Repositories
         public void RemovePostHashtags(IEnumerable<PostHashtag> postHashtags)
         {
             _context.PostHashtags.RemoveRange(postHashtags);
+        }
+
+        public async Task AddPostRecipientsAsync(IEnumerable<PostRecipient> postRecipients)
+        {
+            await _context.PostRecipients.AddRangeAsync(postRecipients);
+        }
+
+        public void RemovePostRecipients(IEnumerable<PostRecipient> postRecipients)
+        {
+            _context.PostRecipients.RemoveRange(postRecipients);
         }
 
         private static Expression<Func<Post, bool>> BuildQueryable(PostFilterVModel fParams)

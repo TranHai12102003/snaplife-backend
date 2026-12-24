@@ -13,6 +13,7 @@ namespace SL.Domain.VModels.Post
         public double? Longitude { get; set; }
 
         public PrivacyLevel Privacy { get; set; } = PrivacyLevel.Friends;
+        public List<string>? RecipientUserIds { get; set; }
         public bool IsPinned { get; set; } = false;
 
         // Cập nhật thông tin chi tiêu

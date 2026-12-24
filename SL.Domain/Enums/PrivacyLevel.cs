@@ -4,6 +4,7 @@ namespace SL.Domain.Enums
     {
         Public = 0,
         Friends = 1,
-        Private = 2
+        Private = 2,
+        SpecificFriends = 3
     }
 }

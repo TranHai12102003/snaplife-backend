@@ -17,6 +17,7 @@ namespace SL.Domain.VModels.Post
 
         // Mặc định là Friends theo đúng tinh thần Locket
         public PrivacyLevel Privacy { get; set; } = PrivacyLevel.Friends;
+        public List<string>? RecipientUserIds { get; set; }
 
         // Quản lý chi tiêu thị giác (Visual Expense Tracking)
         public bool IsExpense { get; set; } = false;

@@ -33,5 +33,6 @@ namespace SL.Domain.Entities
         public virtual ICollection<PostMedia> PostMedias { get; set; } = new List<PostMedia>();
         public virtual ICollection<Comment> Comments { get; set; } = new List<Comment>();
         public virtual ICollection<PostHashtag> PostHashtags { get; set; } = new List<PostHashtag>();
+        public virtual ICollection<PostRecipient> PostRecipients { get; set; } = new List<PostRecipient>();
     }
 }
