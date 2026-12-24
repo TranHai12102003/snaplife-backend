@@ -30,6 +30,7 @@ namespace SL.Infrastructures.EntityFramework
         public virtual DbSet<StoryView> StoryViews { get; set; } = null!;
         public virtual DbSet<Hashtag> Hashtags { get; set; } = null!;
         public virtual DbSet<PostHashtag> PostHashtags { get; set; } = null!;
+        public virtual DbSet<PostRecipient> PostRecipients { get; set; } = null!;
         public virtual DbSet<ExpenseCategory> ExpenseCategories { get; set; } = null!;
 
         // Interactions
@@ -79,6 +80,26 @@ namespace SL.Infrastructures.EntityFramework
                 .WithMany(h => h.PostHashtags)
                 .HasForeignKey(ph => ph.HashtagId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            // Composite Key for PostRecipient (Specific Friends audience)
+            modelBuilder.Entity<PostRecipient>()
+                .HasKey(pr => new { pr.PostId, pr.UserId });
+
+            modelBuilder.Entity<PostRecipient>()
+                .HasIndex(pr => pr.UserId);
+
+            modelBuilder.Entity<PostRecipient>()
+                .HasOne(pr => pr.Post)
+                .WithMany(p => p.PostRecipients)
+                .HasForeignKey(pr => pr.PostId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<PostRecipient>()
+                .HasOne<AspNetUsers>()
+                .WithMany()
+                .HasForeignKey(pr => pr.UserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Restrict);
 
             // Unique index for Hashtag Tag
             modelBuilder.Entity<Hashtag>()

@@ -50,12 +50,34 @@ namespace SL.Services.Services
                 return new ErrorResponseResult("User account not found or inactive.");
             }
 
+            List<string> validRecipientIds = new();
+            if (request.Privacy == PrivacyLevel.SpecificFriends)
+            {
+                validRecipientIds = await ResolveValidRecipientIdsAsync(currentUserId, request.RecipientUserIds);
+                if (validRecipientIds.Count == 0)
+                {
+                    return new ErrorResponseResult("Vui lòng chọn ít nhất một người bạn hợp lệ để chia sẻ.");
+                }
+            }
+
             var post = PostMappings.CreateRequestToEntity(request, currentUserId);
 
             await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 await _postRepository.AddAsync(post);
                 await _unitOfWork.SaveChangesAsync();
+
+                // 0. Gắn danh sách bạn bè được phép xem nếu chọn SpecificFriends
+                if (validRecipientIds.Count > 0)
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    await _postRepository.AddPostRecipientsAsync(validRecipientIds.Select(uid => new PostRecipient
+                    {
+                        PostId = post.Id,
+                        UserId = uid,
+                        CreatedDate = nowUtc
+                    }));
+                }
 
                 // 1. Gắn ảnh/video đính kèm từ MediaFiles
                 if (request.MediaFileIds != null && request.MediaFileIds.Count > 0)
@@ -110,7 +132,7 @@ namespace SL.Services.Services
                 return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated);
             }
 
-            var post = await _postRepository.GetActiveByIdAsync(postId, includeHashtags: true);
+            var post = await _postRepository.GetActiveByIdAsync(postId, includeHashtags: true, includeRecipients: true);
             if (post == null)
             {
                 return new ErrorResponseResult("Snap not found.");
@@ -121,6 +143,16 @@ namespace SL.Services.Services
                 return new ErrorResponseResult(
                     "You are not authorized to update this Snap.",
                     PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
+            }
+
+            List<string> validRecipientIds = new();
+            if (request.Privacy == PrivacyLevel.SpecificFriends)
+            {
+                validRecipientIds = await ResolveValidRecipientIdsAsync(currentUserId, request.RecipientUserIds);
+                if (validRecipientIds.Count == 0)
+                {
+                    return new ErrorResponseResult("Vui lòng chọn ít nhất một người bạn hợp lệ để chia sẻ.");
+                }
             }
 
             var oldContent = post.Content;
@@ -138,6 +170,21 @@ namespace SL.Services.Services
             post.ShowAmountToFriends = false;
             post.UpdatedDate = DateTime.UtcNow;
             post.UpdatedBy = currentUserId;
+
+            if (post.PostRecipients.Count > 0)
+            {
+                _postRepository.RemovePostRecipients(post.PostRecipients);
+            }
+            if (validRecipientIds.Count > 0)
+            {
+                var nowUtc = DateTime.UtcNow;
+                await _postRepository.AddPostRecipientsAsync(validRecipientIds.Select(uid => new PostRecipient
+                {
+                    PostId = post.Id,
+                    UserId = uid,
+                    CreatedDate = nowUtc
+                }));
+            }
 
             if (oldContent != request.Content)
             {
@@ -232,6 +279,13 @@ namespace SL.Services.Services
                 {
                     return null;
                 }
+
+                if (post.Privacy == PrivacyLevel.SpecificFriends &&
+                    (!await _relationshipRepository.IsFriendAsync(currentUserId, post.UserId) ||
+                     !post.PostRecipients.Any(r => r.UserId == currentUserId)))
+                {
+                    return null;
+                }
             }
             else if (string.IsNullOrEmpty(currentUserId) && post.Privacy != PrivacyLevel.Public)
             {
@@ -297,7 +351,8 @@ namespace SL.Services.Services
             bool isFriend = !string.IsNullOrEmpty(currentUserId) && !isSelf
                 && await _relationshipRepository.IsFriendAsync(currentUserId, targetUserId);
 
-            var (totalRecords, posts) = await _postRepository.GetUserPostsAsync(targetUserId, isSelf, isFriend, filter);
+            var (totalRecords, posts) = await _postRepository.GetUserPostsAsync(
+                targetUserId, isSelf, isFriend, filter, currentUserId);
             var records = await MapPostsToDetailVModelsAsync(posts, currentUserId);
 
             return new PaginationModel<PostDetailVModel>
@@ -329,6 +384,33 @@ namespace SL.Services.Services
         }
 
         #region Private Helpers
+
+        private async Task<List<string>> ResolveValidRecipientIdsAsync(
+            string currentUserId,
+            IEnumerable<string>? requestedIds)
+        {
+            if (requestedIds == null) return new List<string>();
+
+            var distinctRequested = requestedIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Where(id => !string.Equals(id, currentUserId, StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (distinctRequested.Count == 0) return new List<string>();
+
+            var friendIds = new HashSet<string>(
+                await _relationshipRepository.GetFriendIdsAsync(currentUserId),
+                StringComparer.Ordinal);
+            var blockedIds = new HashSet<string>(
+                await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId),
+                StringComparer.Ordinal);
+
+            return distinctRequested
+                .Where(id => friendIds.Contains(id) && !blockedIds.Contains(id))
+                .ToList();
+        }
 
         private async Task ProcessHashtagsAsync(long postId, string? content)
         {

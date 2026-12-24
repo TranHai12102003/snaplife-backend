@@ -61,6 +61,9 @@ namespace SL.Services.Mappings
                 Latitude = post.Latitude,
                 Longitude = post.Longitude,
                 Privacy = post.Privacy,
+                RecipientUserIds = isSelf && post.Privacy == PrivacyLevel.SpecificFriends && post.PostRecipients != null
+                    ? post.PostRecipients.Select(r => r.UserId).Distinct().ToList()
+                    : null,
                 IsPinned = post.IsPinned,
                 CreatedDate = post.CreatedDate,
                 Author = author != null ? new UserSummaryVModel

@@ -9,8 +9,9 @@ namespace SL.Domain.Interfaces.Repositories
     public interface IPostRepository
     {
         Task<Post?> GetByIdAsync(long postId);
-        Task<Post?> GetActiveByIdAsync(long postId, bool includeHashtags = false);
+        Task<Post?> GetActiveByIdAsync(long postId, bool includeHashtags = false, bool includeRecipients = false);
         Task<Post?> GetActiveByIdWithDetailsAsync(long postId);
+        Task<bool> IsPostRecipientAsync(long postId, string userId);
         Task<(long TotalRecords, List<Post> Posts)> GetFriendsFeedAsync(
             string currentUserId,
             IReadOnlyCollection<string> feedAuthorIds,
@@ -20,7 +21,8 @@ namespace SL.Domain.Interfaces.Repositories
             string targetUserId,
             bool isSelf,
             bool isFriend,
-            PostFilterVModel filter);
+            PostFilterVModel filter,
+            string? viewerUserId = null);
         Task<(long TotalRecords, List<Post> Posts)> GetPostsByHashtagAsync(
             string normalizedTag,
             string? currentUserId,
@@ -35,5 +37,7 @@ namespace SL.Domain.Interfaces.Repositories
         Task AddHashtagAsync(Hashtag hashtag);
         Task AddPostHashtagAsync(PostHashtag postHashtag);
         void RemovePostHashtags(IEnumerable<PostHashtag> postHashtags);
+        Task AddPostRecipientsAsync(IEnumerable<PostRecipient> postRecipients);
+        void RemovePostRecipients(IEnumerable<PostRecipient> postRecipients);
     }
 }

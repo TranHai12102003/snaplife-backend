@@ -11,6 +11,7 @@ namespace SL.Domain.VModels.Post
         public double? Latitude { get; set; }
         public double? Longitude { get; set; }
         public PrivacyLevel Privacy { get; set; }
+        public List<string>? RecipientUserIds { get; set; }
         public bool IsPinned { get; set; }
         public DateTime? CreatedDate { get; set; }
 

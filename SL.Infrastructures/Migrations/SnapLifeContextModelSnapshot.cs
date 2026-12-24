@@ -1318,6 +1318,24 @@ namespace SL.Infrastructures.Migrations
                     b.ToTable("PostMedias");
                 });
 
+            modelBuilder.Entity("SL.Domain.Entities.PostRecipient", b =>
+                {
+                    b.Property<long>("PostId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("PostId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PostRecipients");
+                });
+
             modelBuilder.Entity("SL.Domain.Entities.Reaction", b =>
                 {
                     b.Property<long>("Id")
@@ -2157,6 +2175,23 @@ namespace SL.Infrastructures.Migrations
                     b.Navigation("Post");
                 });
 
+            modelBuilder.Entity("SL.Domain.Entities.PostRecipient", b =>
+                {
+                    b.HasOne("SL.Domain.Entities.Post", "Post")
+                        .WithMany("PostRecipients")
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SL.Infrastructures.Identity.AspNetUsers", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Post");
+                });
+
             modelBuilder.Entity("SL.Domain.Entities.Reaction", b =>
                 {
                     b.HasOne("SL.Infrastructures.Identity.AspNetUsers", null)
@@ -2274,6 +2309,8 @@ namespace SL.Infrastructures.Migrations
                     b.Navigation("PostHashtags");
 
                     b.Navigation("PostMedias");
+
+                    b.Navigation("PostRecipients");
                 });
 
             modelBuilder.Entity("SL.Domain.Entities.Story", b =>

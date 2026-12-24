@@ -143,7 +143,7 @@ namespace SL.Tests.Services
         public async Task DeletePostAsync_WhenNotOwner_ReturnsUnauthorizedError()
         {
             _currentUserMock.Setup(x => x.UserId).Returns("intruder");
-            _postRepoMock.Setup(x => x.GetActiveByIdAsync(10, false))
+            _postRepoMock.Setup(x => x.GetActiveByIdAsync(10, false, false))
                 .ReturnsAsync(new Post { Id = 10, UserId = "owner", IsActive = true });
 
             var sut = CreateSut();
@@ -152,6 +152,58 @@ namespace SL.Tests.Services
             Assert.False(result.IsSuccess);
             Assert.Contains("not authorized", result.Message, StringComparison.OrdinalIgnoreCase);
             _uowMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetPostByIdAsync_SpecificFriends_AllowsRecipientAndBlocksNonRecipient()
+        {
+            const string ownerId = "owner-1";
+            const string allowedFriendId = "friend-allowed";
+            const string excludedFriendId = "friend-excluded";
+
+            var post = new Post
+            {
+                Id = 200,
+                UserId = ownerId,
+                Content = "Riêng cho bạn thân",
+                Privacy = PrivacyLevel.SpecificFriends,
+                IsActive = true,
+                PostRecipients = new List<PostRecipient>
+                {
+                    new() { PostId = 200, UserId = allowedFriendId }
+                }
+            };
+
+            _postRepoMock.Setup(x => x.GetActiveByIdWithDetailsAsync(200)).ReturnsAsync(post);
+            _relationshipRepoMock.Setup(x => x.IsBlockedAsync(It.IsAny<string>(), ownerId)).ReturnsAsync(false);
+            _relationshipRepoMock.Setup(x => x.IsFriendAsync(allowedFriendId, ownerId)).ReturnsAsync(true);
+            _relationshipRepoMock.Setup(x => x.IsFriendAsync(excludedFriendId, ownerId)).ReturnsAsync(true);
+            _identityMock.Setup(x => x.FindByIdsAsync(It.IsAny<IEnumerable<string>>()))
+                .ReturnsAsync(new Dictionary<string, AppUser>
+                {
+                    [ownerId] = new AppUser { Id = ownerId, UserName = "owner" }
+                });
+            _postRepoMock.Setup(x => x.GetReactionSummariesForPostsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<string?>()))
+                .ReturnsAsync(new Dictionary<long, PostReactionSummary>());
+
+            var sut = CreateSut();
+
+            // Excluded friend cannot view
+            _currentUserMock.Setup(x => x.UserId).Returns(excludedFriendId);
+            var excludedView = await sut.GetPostByIdAsync(200);
+            Assert.Null(excludedView);
+
+            // Included friend can view, but does NOT receive RecipientUserIds list
+            _currentUserMock.Setup(x => x.UserId).Returns(allowedFriendId);
+            var allowedView = await sut.GetPostByIdAsync(200);
+            Assert.NotNull(allowedView);
+            Assert.Null(allowedView!.RecipientUserIds);
+
+            // Owner sees RecipientUserIds
+            _currentUserMock.Setup(x => x.UserId).Returns(ownerId);
+            var ownerView = await sut.GetPostByIdAsync(200);
+            Assert.NotNull(ownerView);
+            Assert.Equal(new[] { allowedFriendId }, ownerView!.RecipientUserIds);
         }
     }
 }
