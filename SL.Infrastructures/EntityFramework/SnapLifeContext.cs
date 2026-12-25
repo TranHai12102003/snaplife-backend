@@ -111,6 +111,10 @@ namespace SL.Infrastructures.EntityFramework
                 .HasIndex(r => new { r.UserId, r.TargetType, r.TargetId })
                 .IsUnique();
 
+            modelBuilder.Entity<Reaction>()
+                .Property(r => r.Emoji)
+                .HasMaxLength(32);
+
             // Self-referencing relationship for Nested Comments
             modelBuilder.Entity<Comment>()
                 .HasOne(c => c.ParentComment)

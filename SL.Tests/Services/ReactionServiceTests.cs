@@ -193,6 +193,79 @@ namespace SL.Tests.Services
             _currentUserMock.Setup(x => x.UserId).Returns(authorId);
             var ownerResult = await sut.GetPostReactionsAsync(10);
             Assert.Single(ownerResult);
+            Assert.Equal("❤️", ownerResult[0].Emoji);
+        }
+
+        [Fact]
+        public async Task ReactToPostAsync_CustomEmoji_AddUpdateAndToggleOff_WorksAndRejectsPlainText()
+        {
+            const string actorId = "friend-1";
+            const string authorId = "author-1";
+
+            _currentUserMock.Setup(x => x.UserId).Returns(actorId);
+            var post = new Post
+            {
+                Id = 30,
+                UserId = authorId,
+                Privacy = PrivacyLevel.Friends,
+                LikeCount = 0,
+                IsActive = true
+            };
+
+            _postRepoMock.Setup(x => x.GetByIdAsync(30)).ReturnsAsync(post);
+            _relationshipRepoMock.Setup(x => x.IsBlockedAsync(actorId, authorId)).ReturnsAsync(false);
+            _relationshipRepoMock.Setup(x => x.IsFriendAsync(actorId, authorId)).ReturnsAsync(true);
+
+            var sut = CreateSut();
+
+            // 0) Rejects arbitrary non-emoji text
+            var invalidRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "hello" });
+            Assert.False(invalidRes.IsSuccess);
+
+            // 1) Add custom emoji 🥺
+            Reaction? savedReaction = null;
+            _reactionRepoMock.Setup(x => x.GetUserReactionAsync(actorId, ReactionTargetType.Post, 30))
+                .ReturnsAsync(() => savedReaction);
+            _reactionRepoMock.Setup(x => x.AddAsync(It.IsAny<Reaction>()))
+                .Callback<Reaction>(r => savedReaction = r)
+                .Returns(Task.CompletedTask);
+            _reactionRepoMock.Setup(x => x.GetTopReactionTypesAsync(30, 3))
+                .ReturnsAsync(new List<ReactionType> { ReactionType.Like });
+            _reactionRepoMock.Setup(x => x.GetTopReactionEmojisAsync(30, 3))
+                .ReturnsAsync(() => savedReaction?.Emoji != null ? new List<string> { savedReaction.Emoji } : new List<string>());
+
+            var addRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "🥺" });
+            Assert.True(addRes.IsSuccess);
+            Assert.True(addRes.IsReacted);
+            Assert.Equal("🥺", addRes.CurrentReactionEmoji);
+            Assert.Contains("🥺", addRes.TopReactionEmojis);
+
+            // 2) Update 🥺 -> 🫶
+            var updateRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "🫶" });
+            Assert.True(updateRes.IsSuccess);
+            Assert.True(updateRes.IsReacted);
+            Assert.Equal("🫶", updateRes.CurrentReactionEmoji);
+            Assert.Equal(1, post.LikeCount);
+
+            // 3) Toggle off 🫶
+            _reactionRepoMock.Setup(x => x.Remove(It.IsAny<Reaction>()))
+                .Callback<Reaction>(_ => savedReaction = null);
+            var removeRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "\U0001FAF6" });
+            Assert.True(removeRes.IsSuccess);
+            Assert.False(removeRes.IsReacted);
+            Assert.Null(removeRes.CurrentReactionEmoji);
+            Assert.Equal(0, post.LikeCount);
+
+            // 4) Bare heart (\u2764) canonicalizes to \u2764\uFE0F and toggles off cleanly with \u2764\uFE0F
+            var addBareHeart = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "\u2764" });
+            Assert.True(addBareHeart.IsSuccess);
+            Assert.True(addBareHeart.IsReacted);
+            Assert.Equal("\u2764\uFE0F", addBareHeart.CurrentReactionEmoji);
+
+            var toggleFullHeart = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "\u2764\uFE0F" });
+            Assert.True(toggleFullHeart.IsSuccess);
+            Assert.False(toggleFullHeart.IsReacted);
+            Assert.Equal(0, post.LikeCount);
         }
     }
 }

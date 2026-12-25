@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using SL.Domain.Common.Helpers;
 using SL.Domain.Entities;
 using SL.Domain.Enums;
 using SL.Domain.Interfaces.Repositories;
@@ -171,39 +172,60 @@ namespace SL.Infrastructures.Persistence.Repositories
         {
             if (postIds.Count == 0) return new Dictionary<long, PostReactionSummary>();
 
-            var userReactions = new Dictionary<long, ReactionType>();
-            if (!string.IsNullOrEmpty(currentUserId))
-            {
-                userReactions = await _context.Reactions
-                    .AsNoTracking()
-                    .Where(r => r.TargetType == ReactionTargetType.Post
-                             && postIds.Contains(r.TargetId)
-                             && r.UserId == currentUserId
-                             && r.IsActive == true)
-                    .ToDictionaryAsync(r => r.TargetId, r => r.Type);
-            }
-
-            var reactionGroups = await _context.Reactions
+            var allReactions = await _context.Reactions
                 .AsNoTracking()
                 .Where(r => r.TargetType == ReactionTargetType.Post
                          && postIds.Contains(r.TargetId)
                          && r.IsActive == true)
-                .GroupBy(r => new { r.TargetId, r.Type })
-                .Select(g => new { g.Key.TargetId, g.Key.Type, Count = g.Count() })
+                .Select(r => new { r.TargetId, r.UserId, r.Type, r.Emoji })
                 .ToListAsync();
 
-            var topByPost = reactionGroups
-                .GroupBy(g => g.TargetId)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.OrderByDescending(x => x.Count).Select(x => x.Type).Take(3).ToList());
+            var byPost = allReactions
+                .GroupBy(r => r.TargetId)
+                .ToDictionary(g => g.Key, g => g.ToList());
 
             var result = new Dictionary<long, PostReactionSummary>(postIds.Count);
             foreach (var postId in postIds)
             {
-                ReactionType? userReaction = userReactions.TryGetValue(postId, out var ur) ? ur : null;
-                var topReactions = topByPost.TryGetValue(postId, out var tr) ? tr : new List<ReactionType>();
-                result[postId] = new PostReactionSummary(userReaction, topReactions);
+                if (!byPost.TryGetValue(postId, out var items))
+                {
+                    result[postId] = new PostReactionSummary(
+                        null,
+                        new List<ReactionType>(),
+                        null,
+                        new List<string>());
+                    continue;
+                }
+
+                var mine = !string.IsNullOrEmpty(currentUserId)
+                    ? items.FirstOrDefault(x => x.UserId == currentUserId)
+                    : null;
+
+                ReactionType? userReaction = mine?.Type;
+                string? userReactionEmoji = mine != null
+                    ? ReactionEmojiHelper.ResolveEmoji(mine.Type, mine.Emoji)
+                    : null;
+
+                var topReactions = items
+                    .GroupBy(x => x.Type)
+                    .OrderByDescending(g => g.Count())
+                    .Select(g => g.Key)
+                    .Take(3)
+                    .ToList();
+
+                var topReactionEmojis = items
+                    .Select(x => ReactionEmojiHelper.ResolveEmoji(x.Type, x.Emoji))
+                    .GroupBy(ReactionEmojiHelper.CanonicalKey)
+                    .OrderByDescending(g => g.Count())
+                    .Select(g => g.First())
+                    .Take(3)
+                    .ToList();
+
+                result[postId] = new PostReactionSummary(
+                    userReaction,
+                    topReactions,
+                    userReactionEmoji,
+                    topReactionEmojis);
             }
 
             return result;

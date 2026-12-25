@@ -1,3 +1,4 @@
+using SL.Domain.Common.Helpers;
 using SL.Domain.Entities;
 using SL.Domain.VModels.Reaction;
 using SL.Domain.VModels.User;
@@ -12,6 +13,7 @@ namespace SL.Services.Mappings
             {
                 Id = r.Id,
                 Type = r.Type,
+                Emoji = ReactionEmojiHelper.ResolveEmoji(r.Type, r.Emoji),
                 CreatedDate = r.CreatedDate,
                 User = user != null ? new UserSummaryVModel
                 {

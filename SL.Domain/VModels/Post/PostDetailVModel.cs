@@ -44,9 +44,11 @@ namespace SL.Domain.VModels.Post
         // Trạng thái đối với người dùng đang đăng nhập
         public bool IsOwner { get; set; }
         public ReactionType? UserReaction { get; set; }
+        public string? UserReactionEmoji { get; set; }
 
         // Top biểu cảm được thả nhiều nhất
         public List<ReactionType> TopReactions { get; set; } = new();
+        public List<string> TopReactionEmojis { get; set; } = new();
     }
 }
 

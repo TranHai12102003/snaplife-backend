@@ -467,7 +467,9 @@ namespace SL.Services.Services
                     author,
                     currentUserId,
                     summary?.UserReaction,
-                    summary?.TopReactions);
+                    summary?.TopReactions,
+                    summary?.UserReactionEmoji,
+                    summary?.TopReactionEmojis);
             }).ToList();
         }
 

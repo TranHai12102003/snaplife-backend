@@ -1,4 +1,5 @@
 using SL.Domain.Common.Constants;
+using SL.Domain.Common.Helpers;
 using SL.Domain.Entities;
 using SL.Domain.Enums;
 using SL.Domain.Interfaces.Repositories;
@@ -68,44 +69,86 @@ namespace SL.Services.Services
                 return new ReactionActionResponse { IsSuccess = false, Message = "You are not authorized to react to this Snap." };
             }
 
+            string targetEmoji;
+            ReactionType targetType;
+            if (!string.IsNullOrWhiteSpace(request.Emoji))
+            {
+                if (!ReactionEmojiHelper.TryNormalizeEmoji(request.Emoji, out targetEmoji))
+                {
+                    return new ReactionActionResponse
+                    {
+                        IsSuccess = false,
+                        Message = "Biểu cảm không hợp lệ."
+                    };
+                }
+                targetType = ReactionEmojiHelper.InferReactionType(targetEmoji, request.Type);
+            }
+            else
+            {
+                targetType = Enum.IsDefined(typeof(ReactionType), request.Type)
+                    ? request.Type
+                    : ReactionType.Like;
+                targetEmoji = ReactionEmojiHelper.ToDefaultEmoji(targetType);
+            }
+
             var existingReaction = await _reactionRepository.GetUserReactionAsync(currentUserId, ReactionTargetType.Post, postId);
 
             if (existingReaction != null)
             {
-                if (existingReaction.Type == request.Type)
+                var existingEmoji = ReactionEmojiHelper.ResolveEmoji(existingReaction.Type, existingReaction.Emoji);
+                if (ReactionEmojiHelper.AreSameEmoji(existingEmoji, targetEmoji))
                 {
                     _reactionRepository.Remove(existingReaction);
                     if (post.LikeCount > 0) post.LikeCount--;
                     await _unitOfWork.SaveChangesAsync();
-                    var topAfterRemove = await _reactionRepository.GetTopReactionTypesAsync(postId);
-                    await BroadcastReactionUpdateAsync(post, currentUserId, false, null, topAfterRemove);
+                    var (topAfterRemove, topEmojisAfterRemove) = await GetTopReactionsAsync(postId);
+                    await BroadcastReactionUpdateAsync(
+                        post,
+                        currentUserId,
+                        false,
+                        null,
+                        null,
+                        topAfterRemove,
+                        topEmojisAfterRemove);
 
                     return new ReactionActionResponse
                     {
                         IsSuccess = true,
                         IsReacted = false,
                         CurrentReaction = null,
+                        CurrentReactionEmoji = null,
                         TotalReactions = post.LikeCount,
                         TopReactions = topAfterRemove,
+                        TopReactionEmojis = topEmojisAfterRemove,
                         Message = "Reaction removed."
                     };
                 }
                 else
                 {
-                    existingReaction.Type = request.Type;
+                    existingReaction.Type = targetType;
+                    existingReaction.Emoji = targetEmoji;
                     existingReaction.UpdatedDate = DateTime.UtcNow;
                     existingReaction.UpdatedBy = currentUserId;
                     await _unitOfWork.SaveChangesAsync();
-                    var topAfterUpdate = await _reactionRepository.GetTopReactionTypesAsync(postId);
-                    await BroadcastReactionUpdateAsync(post, currentUserId, true, request.Type, topAfterUpdate);
+                    var (topAfterUpdate, topEmojisAfterUpdate) = await GetTopReactionsAsync(postId);
+                    await BroadcastReactionUpdateAsync(
+                        post,
+                        currentUserId,
+                        true,
+                        targetType,
+                        targetEmoji,
+                        topAfterUpdate,
+                        topEmojisAfterUpdate);
 
                     return new ReactionActionResponse
                     {
                         IsSuccess = true,
                         IsReacted = true,
-                        CurrentReaction = request.Type,
+                        CurrentReaction = targetType,
+                        CurrentReactionEmoji = targetEmoji,
                         TotalReactions = post.LikeCount,
                         TopReactions = topAfterUpdate,
+                        TopReactionEmojis = topEmojisAfterUpdate,
                         Message = "Reaction updated."
                     };
                 }
@@ -116,7 +159,8 @@ namespace SL.Services.Services
                 UserId = currentUserId,
                 TargetType = ReactionTargetType.Post,
                 TargetId = postId,
-                Type = request.Type,
+                Type = targetType,
+                Emoji = targetEmoji,
                 CreatedDate = DateTime.UtcNow,
                 CreatedBy = currentUserId,
                 IsActive = true
@@ -134,25 +178,45 @@ namespace SL.Services.Services
                     ActorId = currentUserId,
                     Type = NotificationType.LikedPost,
                     EntityId = postId,
-                    Message = $"{(string.IsNullOrWhiteSpace(currentUser?.FullName) ? "A friend" : currentUser.FullName)} reacted {request.Type} to your Snap.",
+                    Message = $"{(string.IsNullOrWhiteSpace(currentUser?.FullName) ? "Một người bạn" : currentUser.FullName)} đã thả {targetEmoji} vào bài Snap của bạn.",
                     CreatedDate = DateTime.UtcNow,
                     CreatedBy = currentUserId
                 });
             }
 
             await _unitOfWork.SaveChangesAsync();
-            var topAfterAdd = await _reactionRepository.GetTopReactionTypesAsync(postId);
-            await BroadcastReactionUpdateAsync(post, currentUserId, true, request.Type, topAfterAdd);
+            var (topAfterAdd, topEmojisAfterAdd) = await GetTopReactionsAsync(postId);
+            await BroadcastReactionUpdateAsync(
+                post,
+                currentUserId,
+                true,
+                targetType,
+                targetEmoji,
+                topAfterAdd,
+                topEmojisAfterAdd);
 
             return new ReactionActionResponse
             {
                 IsSuccess = true,
                 IsReacted = true,
-                CurrentReaction = request.Type,
+                CurrentReaction = targetType,
+                CurrentReactionEmoji = targetEmoji,
                 TotalReactions = post.LikeCount,
                 TopReactions = topAfterAdd,
+                TopReactionEmojis = topEmojisAfterAdd,
                 Message = "Reaction added."
             };
+        }
+
+        private async Task<(List<ReactionType> Types, List<string> Emojis)> GetTopReactionsAsync(long postId)
+        {
+            var types = await _reactionRepository.GetTopReactionTypesAsync(postId) ?? new List<ReactionType>();
+            var emojis = await _reactionRepository.GetTopReactionEmojisAsync(postId);
+            if (emojis == null || (emojis.Count == 0 && types.Count > 0))
+            {
+                emojis = types.Select(ReactionEmojiHelper.ToDefaultEmoji).Distinct().ToList();
+            }
+            return (types, emojis);
         }
 
         public async Task<List<ReactionItemVModel>> GetPostReactionsAsync(long postId)
@@ -220,7 +284,9 @@ namespace SL.Services.Services
             string actorId,
             bool isReacted,
             ReactionType? currentReaction,
-            List<ReactionType> topReactions)
+            string? currentReactionEmoji,
+            List<ReactionType> topReactions,
+            List<string> topReactionEmojis)
         {
             try
             {
@@ -241,8 +307,10 @@ namespace SL.Services.Services
                         ActorId = actorId,
                         IsReacted = isReacted,
                         CurrentReaction = currentReaction,
+                        CurrentReactionEmoji = currentReactionEmoji,
                         TotalReactions = post.LikeCount,
                         TopReactions = topReactions,
+                        TopReactionEmojis = topReactionEmojis,
                         UpdatedAtUtc = DateTime.UtcNow
                     });
             }

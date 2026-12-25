@@ -1,3 +1,4 @@
+using SL.Domain.Common.Helpers;
 using SL.Domain.Entities;
 using SL.Domain.Enums;
 using SL.Domain.VModels.Post;
@@ -49,9 +50,24 @@ namespace SL.Services.Mappings
             AppUser? author,
             string? currentUserId,
             ReactionType? userReaction = null,
-            List<ReactionType>? topReactions = null)
+            List<ReactionType>? topReactions = null,
+            string? userReactionEmoji = null,
+            List<string>? topReactionEmojis = null)
         {
             bool isSelf = !string.IsNullOrEmpty(currentUserId) && currentUserId == post.UserId;
+            string? resolvedUserEmoji = !isSelf
+                ? (!string.IsNullOrWhiteSpace(userReactionEmoji)
+                    ? userReactionEmoji
+                    : (userReaction.HasValue ? ReactionEmojiHelper.ToDefaultEmoji(userReaction.Value) : null))
+                : null;
+            List<string> resolvedTopEmojis = isSelf
+                ? (topReactionEmojis != null && topReactionEmojis.Count > 0
+                    ? topReactionEmojis
+                    : (topReactions ?? new List<ReactionType>())
+                        .Select(ReactionEmojiHelper.ToDefaultEmoji)
+                        .Distinct()
+                        .ToList())
+                : new List<string>();
 
             return new PostDetailVModel
             {
@@ -101,7 +117,9 @@ namespace SL.Services.Mappings
                 ShareCount = post.ShareCount,
                 IsOwner = isSelf,
                 UserReaction = isSelf ? null : userReaction,
-                TopReactions = isSelf ? (topReactions ?? new List<ReactionType>()) : new List<ReactionType>()
+                UserReactionEmoji = resolvedUserEmoji,
+                TopReactions = isSelf ? (topReactions ?? new List<ReactionType>()) : new List<ReactionType>(),
+                TopReactionEmojis = resolvedTopEmojis
             };
         }
     }

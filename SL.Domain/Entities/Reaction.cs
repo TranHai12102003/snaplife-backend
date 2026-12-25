@@ -9,5 +9,6 @@ namespace SL.Domain.Entities
         public ReactionTargetType TargetType { get; set; }
         public long TargetId { get; set; }
         public ReactionType Type { get; set; } = ReactionType.Like;
+        public string? Emoji { get; set; }
     }
 }
