@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SL.Domain.Common.Helpers;
 using SL.Domain.Entities;
 using SL.Domain.Enums;
 using SL.Domain.Interfaces.Repositories;
@@ -51,6 +52,25 @@ namespace SL.Infrastructures.Persistence.Repositories
                 .Select(g => g.Key)
                 .Take(take)
                 .ToListAsync();
+        }
+
+        public async Task<List<string>> GetTopReactionEmojisAsync(long postId, int take = 3)
+        {
+            var rows = await _context.Reactions
+                .AsNoTracking()
+                .Where(r => r.TargetType == ReactionTargetType.Post
+                         && r.TargetId == postId
+                         && r.IsActive == true)
+                .Select(r => new { r.Type, r.Emoji })
+                .ToListAsync();
+
+            return rows
+                .Select(r => ReactionEmojiHelper.ResolveEmoji(r.Type, r.Emoji))
+                .GroupBy(ReactionEmojiHelper.CanonicalKey)
+                .OrderByDescending(g => g.Count())
+                .Select(g => g.First())
+                .Take(take)
+                .ToList();
         }
 
         public async Task AddAsync(Reaction reaction)

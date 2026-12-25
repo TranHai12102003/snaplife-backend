@@ -4,7 +4,11 @@ using SL.Domain.VModels.Post;
 
 namespace SL.Domain.Interfaces.Repositories
 {
-    public record PostReactionSummary(ReactionType? UserReaction, List<ReactionType> TopReactions);
+    public record PostReactionSummary(
+        ReactionType? UserReaction,
+        List<ReactionType> TopReactions,
+        string? UserReactionEmoji = null,
+        List<string>? TopReactionEmojis = null);
 
     public interface IPostRepository
     {

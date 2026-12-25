@@ -1350,6 +1350,10 @@ namespace SL.Infrastructures.Migrations
                     b.Property<DateTime?>("CreatedDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Emoji")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<bool?>("IsActive")
                         .HasColumnType("bit");
 
