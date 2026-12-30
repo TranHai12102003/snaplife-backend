@@ -36,25 +36,68 @@ namespace SL.Infrastructures.Persistence.Repositories
             return query.FirstOrDefaultAsync(c => c.DirectKey == directKey && c.IsActive == true);
         }
 
-        public Task<List<Conversation>> GetUserConversationsAsync(string userId, int pageNumber, int pageSize)
+        private IQueryable<Conversation> BuildUserConversationsQuery(
+            string userId,
+            IReadOnlyCollection<string>? blockedUserIds,
+            string? searchString)
         {
-            return _context.Conversations
+            var hasBlocked = blockedUserIds != null && blockedUserIds.Count > 0;
+            var blockedList = blockedUserIds ?? Array.Empty<string>();
+            var search = searchString?.Trim();
+
+            var query = _context.Conversations
                 .AsNoTracking()
                 .Where(c => c.IsActive == true &&
-                            c.Participants.Any(p => p.UserId == userId && p.IsActive == true))
+                            c.Participants.Any(p => p.UserId == userId && p.IsActive == true));
+
+            if (hasBlocked)
+            {
+                query = query.Where(c =>
+                    !c.Participants.Any(p => p.UserId != userId && p.IsActive == true && blockedList.Contains(p.UserId)));
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                query = query.Where(c =>
+                    (c.LastMessagePreview != null && c.LastMessagePreview.Contains(search)) ||
+                    c.Participants.Any(p =>
+                        p.UserId != userId &&
+                        p.IsActive == true &&
+                        _context.Users.Any(u =>
+                            u.Id == p.UserId &&
+                            ((u.UserName != null && u.UserName.Contains(search)) ||
+                             (u.FirstName != null && u.FirstName.Contains(search)) ||
+                             (u.LastName != null && u.LastName.Contains(search)) ||
+                             (((u.FirstName ?? "") + " " + (u.LastName ?? "")).Contains(search))))));
+            }
+
+            return query;
+        }
+
+        public Task<List<Conversation>> GetUserConversationsAsync(
+            string userId,
+            int pageNumber,
+            int pageSize,
+            IReadOnlyCollection<string>? blockedUserIds = null,
+            string? searchString = null)
+        {
+            var safePage = Math.Max(1, pageNumber);
+            var safeSize = Math.Clamp(pageSize, 1, 50);
+
+            return BuildUserConversationsQuery(userId, blockedUserIds, searchString)
                 .Include(c => c.Participants.Where(p => p.IsActive == true))
                 .OrderByDescending(c => c.LastMessageAt ?? c.CreatedDate)
-                .Skip((pageNumber - 1) * pageSize)
-                .Take(pageSize)
+                .Skip((safePage - 1) * safeSize)
+                .Take(safeSize)
                 .ToListAsync();
         }
 
-        public Task<long> CountUserConversationsAsync(string userId)
+        public Task<long> CountUserConversationsAsync(
+            string userId,
+            IReadOnlyCollection<string>? blockedUserIds = null,
+            string? searchString = null)
         {
-            return _context.Conversations
-                .AsNoTracking()
-                .Where(c => c.IsActive == true &&
-                            c.Participants.Any(p => p.UserId == userId && p.IsActive == true))
+            return BuildUserConversationsQuery(userId, blockedUserIds, searchString)
                 .LongCountAsync();
         }
 
@@ -144,6 +187,8 @@ namespace SL.Infrastructures.Persistence.Repositories
                 .Include(m => m.File)
                 .Include(m => m.RepliedPost)
                     .ThenInclude(p => p!.ExpenseCategory)
+                .Include(m => m.RepliedPost)
+                    .ThenInclude(p => p!.PostRecipients)
                 .Include(m => m.RepliedPost)
                     .ThenInclude(p => p!.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
                         .ThenInclude(pm => pm.File)

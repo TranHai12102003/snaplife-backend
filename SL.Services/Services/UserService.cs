@@ -47,34 +47,51 @@ namespace SL.Services.Services
             bool isBlocked = false;
 
             var currentUserId = _currentUser.UserId;
-            if (!string.IsNullOrEmpty(currentUserId) && currentUserId != targetUser.Id)
+            var isSelf = !string.IsNullOrEmpty(currentUserId) && currentUserId == targetUser.Id;
+            if (!string.IsNullOrEmpty(currentUserId) && !isSelf)
             {
                 var relationships = await _relationshipRepository.GetAllBetweenUsersAsync(currentUserId, targetUser.Id);
 
+                // Respect reverse block: if target user blocked current user, hide profile completely
+                var isBlockedByTarget = relationships.Any(r => r.SourceUserId == targetUser.Id
+                                                            && r.TargetUserId == currentUserId
+                                                            && r.Type == RelationshipType.Block
+                                                            && r.IsActive == true);
+                if (isBlockedByTarget)
+                {
+                    return null;
+                }
+
                 isFollowing = relationships.Any(r => r.SourceUserId == currentUserId
                                                   && r.TargetUserId == targetUser.Id
-                                                  && r.Type == RelationshipType.Follow);
+                                                  && r.Type == RelationshipType.Follow
+                                                  && r.IsActive == true);
 
                 isFollowedBy = relationships.Any(r => r.SourceUserId == targetUser.Id
                                                    && r.TargetUserId == currentUserId
-                                                   && r.Type == RelationshipType.Follow);
+                                                   && r.Type == RelationshipType.Follow
+                                                   && r.IsActive == true);
 
                 isFriend = relationships.Any(r => r.Type == RelationshipType.Friend
-                                               && r.Status == RelationshipStatus.Accepted);
+                                               && r.Status == RelationshipStatus.Accepted
+                                               && r.IsActive == true);
 
                 hasSentFriendRequest = relationships.Any(r => r.SourceUserId == currentUserId
                                                            && r.TargetUserId == targetUser.Id
                                                            && r.Type == RelationshipType.FriendRequest
-                                                           && r.Status == RelationshipStatus.Pending);
+                                                           && r.Status == RelationshipStatus.Pending
+                                                           && r.IsActive == true);
 
                 hasReceivedFriendRequest = relationships.Any(r => r.SourceUserId == targetUser.Id
                                                                && r.TargetUserId == currentUserId
                                                                && r.Type == RelationshipType.FriendRequest
-                                                               && r.Status == RelationshipStatus.Pending);
+                                                               && r.Status == RelationshipStatus.Pending
+                                                               && r.IsActive == true);
 
                 isBlocked = relationships.Any(r => r.SourceUserId == currentUserId
                                                 && r.TargetUserId == targetUser.Id
-                                                && r.Type == RelationshipType.Block);
+                                                && r.Type == RelationshipType.Block
+                                                && r.IsActive == true);
             }
 
             return UserMappings.EntityToProfile(
@@ -85,7 +102,8 @@ namespace SL.Services.Services
                 isFriend,
                 hasSentFriendRequest,
                 hasReceivedFriendRequest,
-                isBlocked);
+                isBlocked,
+                includePrivateFields: isSelf);
         }
 
         public async Task<ResponseResult> UpdateProfileAsync(UpdateProfileRequest request)

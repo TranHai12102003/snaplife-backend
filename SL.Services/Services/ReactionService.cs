@@ -14,7 +14,7 @@ namespace SL.Services.Services
     {
         private readonly IPostRepository _postRepository;
         private readonly IReactionRepository _reactionRepository;
-        private readonly IRelationshipRepository _relationshipRepository;
+        private readonly IPostVisibilityService _postVisibility;
         private readonly INotificationRepository _notificationRepository;
         private readonly IIdentityService _identityService;
         private readonly IUnitOfWork _unitOfWork;
@@ -24,7 +24,7 @@ namespace SL.Services.Services
         public ReactionService(
             IPostRepository postRepository,
             IReactionRepository reactionRepository,
-            IRelationshipRepository relationshipRepository,
+            IPostVisibilityService postVisibility,
             INotificationRepository notificationRepository,
             IIdentityService identityService,
             IUnitOfWork unitOfWork,
@@ -33,7 +33,7 @@ namespace SL.Services.Services
         {
             _postRepository = postRepository;
             _reactionRepository = reactionRepository;
-            _relationshipRepository = relationshipRepository;
+            _postVisibility = postVisibility;
             _notificationRepository = notificationRepository;
             _identityService = identityService;
             _unitOfWork = unitOfWork;
@@ -64,7 +64,7 @@ namespace SL.Services.Services
                 };
             }
 
-            if (!await CanViewPostAsync(post, currentUserId))
+            if (!await _postVisibility.CanViewPostAsync(post, currentUserId))
             {
                 return new ReactionActionResponse { IsSuccess = false, Message = "You are not authorized to react to this Snap." };
             }
@@ -117,9 +117,10 @@ namespace SL.Services.Services
                         IsReacted = false,
                         CurrentReaction = null,
                         CurrentReactionEmoji = null,
-                        TotalReactions = post.LikeCount,
-                        TopReactions = topAfterRemove,
-                        TopReactionEmojis = topEmojisAfterRemove,
+                        // Locket privacy: never leak post aggregate counts/top emojis to non-owner actors
+                        TotalReactions = 0,
+                        TopReactions = new List<ReactionType>(),
+                        TopReactionEmojis = new List<string>(),
                         Message = "Reaction removed."
                     };
                 }
@@ -146,9 +147,9 @@ namespace SL.Services.Services
                         IsReacted = true,
                         CurrentReaction = targetType,
                         CurrentReactionEmoji = targetEmoji,
-                        TotalReactions = post.LikeCount,
-                        TopReactions = topAfterUpdate,
-                        TopReactionEmojis = topEmojisAfterUpdate,
+                        TotalReactions = 0,
+                        TopReactions = new List<ReactionType>(),
+                        TopReactionEmojis = new List<string>(),
                         Message = "Reaction updated."
                     };
                 }
@@ -169,20 +170,17 @@ namespace SL.Services.Services
             await _reactionRepository.AddAsync(newReaction);
             post.LikeCount++;
 
-            if (post.UserId != currentUserId)
+            var currentUser = await _identityService.FindByIdAsync(currentUserId);
+            await _notificationRepository.AddAsync(new Notification
             {
-                var currentUser = await _identityService.FindByIdAsync(currentUserId);
-                await _notificationRepository.AddAsync(new Notification
-                {
-                    ReceiverId = post.UserId,
-                    ActorId = currentUserId,
-                    Type = NotificationType.LikedPost,
-                    EntityId = postId,
-                    Message = $"{(string.IsNullOrWhiteSpace(currentUser?.FullName) ? "Một người bạn" : currentUser.FullName)} đã thả {targetEmoji} vào bài Snap của bạn.",
-                    CreatedDate = DateTime.UtcNow,
-                    CreatedBy = currentUserId
-                });
-            }
+                ReceiverId = post.UserId,
+                ActorId = currentUserId,
+                Type = NotificationType.LikedPost,
+                EntityId = postId,
+                Message = $"{(string.IsNullOrWhiteSpace(currentUser?.FullName) ? "Một người bạn" : currentUser.FullName)} đã thả {targetEmoji} vào bài Snap của bạn.",
+                CreatedDate = DateTime.UtcNow,
+                CreatedBy = currentUserId
+            });
 
             await _unitOfWork.SaveChangesAsync();
             var (topAfterAdd, topEmojisAfterAdd) = await GetTopReactionsAsync(postId);
@@ -201,9 +199,9 @@ namespace SL.Services.Services
                 IsReacted = true,
                 CurrentReaction = targetType,
                 CurrentReactionEmoji = targetEmoji,
-                TotalReactions = post.LikeCount,
-                TopReactions = topAfterAdd,
-                TopReactionEmojis = topEmojisAfterAdd,
+                TotalReactions = 0,
+                TopReactions = new List<ReactionType>(),
+                TopReactionEmojis = new List<string>(),
                 Message = "Reaction added."
             };
         }
@@ -243,42 +241,6 @@ namespace SL.Services.Services
             return reactions.Select(r => ReactionMappings.EntityToItemVModel(r.Reaction, r.User)).ToList();
         }
 
-        private async Task<bool> CanViewPostAsync(Post post, string? viewerId)
-        {
-            if (!string.IsNullOrEmpty(viewerId) && viewerId == post.UserId)
-            {
-                return true;
-            }
-
-            if (string.IsNullOrEmpty(viewerId))
-            {
-                return post.Privacy == PrivacyLevel.Public && post.GroupId == null;
-            }
-
-            if (await _relationshipRepository.IsBlockedAsync(viewerId, post.UserId))
-            {
-                return false;
-            }
-
-            if (post.Privacy == PrivacyLevel.Private)
-            {
-                return false;
-            }
-
-            if (post.Privacy == PrivacyLevel.Friends)
-            {
-                return await _relationshipRepository.IsFriendAsync(viewerId, post.UserId);
-            }
-
-            if (post.Privacy == PrivacyLevel.SpecificFriends)
-            {
-                return await _relationshipRepository.IsFriendAsync(viewerId, post.UserId)
-                    && await _postRepository.IsPostRecipientAsync(post.Id, viewerId);
-            }
-
-            return true;
-        }
-
         private async Task BroadcastReactionUpdateAsync(
             Post post,
             string actorId,
@@ -290,16 +252,11 @@ namespace SL.Services.Services
         {
             try
             {
-                // Locket-style strict privacy: only notify post owner (for live Activity Pill)
-                // and the actor (for multi-device UserReaction sync).
-                var targetIds = new HashSet<string>(StringComparer.Ordinal)
-                {
-                    post.UserId,
-                    actorId
-                };
+                var nowUtc = DateTime.UtcNow;
 
+                // 1) Owner payload: receives live TotalReactions + TopReactions/TopReactionEmojis
                 await _realtimeNotifier.NotifyPostReactionUpdatedAsync(
-                    targetIds,
+                    new[] { post.UserId },
                     new PostReactionUpdatedEvent
                     {
                         PostId = post.Id,
@@ -311,8 +268,28 @@ namespace SL.Services.Services
                         TotalReactions = post.LikeCount,
                         TopReactions = topReactions,
                         TopReactionEmojis = topReactionEmojis,
-                        UpdatedAtUtc = DateTime.UtcNow
+                        UpdatedAtUtc = nowUtc
                     });
+
+                // 2) Actor payload: multi-device sync for own reaction ONLY (zeroed aggregate counts)
+                if (!string.Equals(actorId, post.UserId, StringComparison.Ordinal))
+                {
+                    await _realtimeNotifier.NotifyPostReactionUpdatedAsync(
+                        new[] { actorId },
+                        new PostReactionUpdatedEvent
+                        {
+                            PostId = post.Id,
+                            PostAuthorId = post.UserId,
+                            ActorId = actorId,
+                            IsReacted = isReacted,
+                            CurrentReaction = currentReaction,
+                            CurrentReactionEmoji = currentReactionEmoji,
+                            TotalReactions = 0,
+                            TopReactions = new List<ReactionType>(),
+                            TopReactionEmojis = new List<string>(),
+                            UpdatedAtUtc = nowUtc
+                        });
+                }
             }
             catch
             {

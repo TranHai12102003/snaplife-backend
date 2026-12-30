@@ -85,12 +85,51 @@ namespace SL.Domain.Common.Helpers
                 return false;
             }
 
-            foreach (var ch in trimmed)
+            // Keycap emoji sequence: [0-9#*] + optional U+FE0F + U+20E3 (e.g. 1️⃣, #️⃣)
+            const char combiningEnclosingKeycap = '\u20E3';
+            var isKeycapSequence = trimmed.Contains(combiningEnclosingKeycap)
+                && trimmed.Length <= 3
+                && (trimmed[0] is (>= '0' and <= '9') or '#' or '*');
+
+            if (isKeycapSequence)
             {
-                if (char.IsControl(ch) || char.IsWhiteSpace(ch) || char.IsLetterOrDigit(ch))
+                if (trimmed.Length == 2 && trimmed[1] == combiningEnclosingKeycap)
+                {
+                    normalized = trimmed;
+                    return true;
+                }
+                if (trimmed.Length == 3 && trimmed[1] == '\uFE0F' && trimmed[2] == combiningEnclosingKeycap)
+                {
+                    normalized = trimmed;
+                    return true;
+                }
+                return false;
+            }
+
+            bool hasEmojiCodePoint = false;
+            foreach (var rune in trimmed.EnumerateRunes())
+            {
+                if (System.Text.Rune.IsControl(rune) || System.Text.Rune.IsWhiteSpace(rune) || System.Text.Rune.IsLetterOrDigit(rune))
                 {
                     return false;
                 }
+
+                // Reject plain ASCII punctuation like "!!!", "...", "---"
+                if (rune.Value < 0x80)
+                {
+                    return false;
+                }
+
+                // Non-ASCII emoji/symbol ranges (Dingbats/Misc Symbols/SMP Emoji/Regional Indicators/©/®)
+                if (rune.Value >= 0x2000 || rune.Value == 0x00A9 || rune.Value == 0x00AE)
+                {
+                    hasEmojiCodePoint = true;
+                }
+            }
+
+            if (!hasEmojiCodePoint)
+            {
+                return false;
             }
 
             normalized = trimmed;

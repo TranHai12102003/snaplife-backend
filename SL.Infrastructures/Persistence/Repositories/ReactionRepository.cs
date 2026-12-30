@@ -21,7 +21,8 @@ namespace SL.Infrastructures.Persistence.Repositories
             return _context.Reactions
                 .FirstOrDefaultAsync(r => r.UserId == userId
                                        && r.TargetType == targetType
-                                       && r.TargetId == targetId);
+                                       && r.TargetId == targetId
+                                       && r.IsActive == true);
         }
 
         public async Task<List<ReactionWithUser>> GetPostReactionsWithUsersAsync(long postId)

@@ -33,21 +33,22 @@ namespace SL.Services.Mappings
             bool isFriend = false,
             bool hasSentFriendRequest = false,
             bool hasReceivedFriendRequest = false,
-            bool isBlocked = false)
+            bool isBlocked = false,
+            bool includePrivateFields = false)
         {
             return new UserProfileVModel
             {
                 Id = entity.Id,
                 UserName = entity.UserName,
-                Email = entity.Email,
+                Email = includePrivateFields ? entity.Email : null,
                 FirstName = entity.FirstName,
                 LastName = entity.LastName,
                 FullName = entity.FullName,
                 AvatarUrl = entity.AvatarUrl,
                 CoverImageUrl = entity.CoverImageUrl,
                 Sex = entity.Sex,
-                Birthday = entity.Birthday,
-                Address = entity.Address,
+                Birthday = includePrivateFields ? entity.Birthday : null,
+                Address = includePrivateFields ? entity.Address : null,
                 Bio = entity.Bio,
                 IsPrivate = entity.IsPrivate,
                 IsVerified = entity.IsVerified,

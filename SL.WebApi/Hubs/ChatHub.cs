@@ -26,17 +26,20 @@ namespace SL.WebApi.Hubs
         private readonly IBinaryPermissionRuntimeResolver _permissionResolver;
         private readonly IPermissionMaskEngine _maskEngine;
         private readonly IChatRepository _chatRepository;
+        private readonly IRelationshipRepository _relationshipRepository;
         private readonly IChatPresenceTracker _presenceTracker;
 
         public ChatHub(
             IBinaryPermissionRuntimeResolver permissionResolver,
             IPermissionMaskEngine maskEngine,
             IChatRepository chatRepository,
+            IRelationshipRepository relationshipRepository,
             IChatPresenceTracker presenceTracker)
         {
             _permissionResolver = permissionResolver;
             _maskEngine = maskEngine;
             _chatRepository = chatRepository;
+            _relationshipRepository = relationshipRepository;
             _presenceTracker = presenceTracker;
         }
 
@@ -103,6 +106,16 @@ namespace SL.WebApi.Hubs
                 .Select(p => p.UserId)
                 .ToList();
 
+            if (conversation.Type == ConversationType.Direct && otherUserIds.Count == 1)
+            {
+                var otherId = otherUserIds[0];
+                if (await _relationshipRepository.IsBlockedAsync(userId, otherId) ||
+                    !await _relationshipRepository.IsFriendAsync(userId, otherId))
+                {
+                    return;
+                }
+            }
+
             if (otherUserIds.Count > 0)
             {
                 await Clients.Users(otherUserIds).SendAsync(
@@ -126,7 +139,8 @@ namespace SL.WebApi.Hubs
 
             if (!string.IsNullOrWhiteSpace(bpClaim) &&
                 BinaryPermissionClaimSerializer.TryDeserialize(bpClaim, out var parsed) &&
-                parsed != null)
+                parsed != null &&
+                !parsed.IsCacheBacked)
             {
                 payload = parsed;
             }
