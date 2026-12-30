@@ -64,40 +64,13 @@ namespace SL.Services.Services.Permission
             }
 
             var supportedMaskMap = await _functionRepository.GetSupportedMaskMapAsync(activeOnly: true, ct);
-            var validatedTargets = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-
-            // Fail-fast: validate every requested item before mutating AspNetRoleClaims
-            foreach (var item in request.Permissions)
+            var (validatedTargets, validationError) = PermissionMaskHelper.ValidatePermissionAssignments(
+                request.Permissions,
+                supportedMaskMap,
+                _maskEngine);
+            if (validationError != null || validatedTargets == null)
             {
-                var functionId = item.FunctionId?.Trim().ToUpperInvariant() ?? string.Empty;
-                if (string.IsNullOrEmpty(functionId))
-                {
-                    return new ErrorResponseResult("FunctionId cannot be empty.", PermissionConstants.ErrorCodes.ValidationError);
-                }
-
-                if (validatedTargets.ContainsKey(functionId))
-                {
-                    return new ErrorResponseResult(
-                        $"Duplicate FunctionId '{functionId}' in request.",
-                        PermissionConstants.ErrorCodes.ValidationError);
-                }
-
-                if (!supportedMaskMap.TryGetValue(functionId, out var supportedMask))
-                {
-                    return new ErrorResponseResult(
-                        $"Function '{functionId}' does not exist or is inactive.",
-                        PermissionConstants.ErrorCodes.ValidationError);
-                }
-
-                var validation = _maskEngine.ValidateMask(item.PermissionMask, supportedMask);
-                if (!validation.IsValid)
-                {
-                    return new ErrorResponseResult(
-                        validation.ErrorMessage ?? $"Invalid PermissionMask for '{functionId}'.",
-                        PermissionConstants.ErrorCodes.ValidationError);
-                }
-
-                validatedTargets[functionId] = item.PermissionMask;
+                return validationError!;
             }
 
             var replaceResult = await _identityService.ReplaceRolePermissionClaimsAsync(role.Id, validatedTargets, ct);
@@ -147,14 +120,7 @@ namespace SL.Services.Services.Permission
             var items = new List<FunctionPermissionItemVModel>();
             foreach (var fn in functions)
             {
-                long supportedMask = 0;
-                foreach (var aif in fn.ActionInFunctions)
-                {
-                    if (aif.Action == null || aif.Action.IsActive)
-                    {
-                        supportedMask |= aif.ActionId;
-                    }
-                }
+                var supportedMask = PermissionMaskHelper.ComputeSupportedMask(fn);
 
                 var rawMask = maskMap.GetValueOrDefault(fn.Id, 0L);
                 var effectiveMask = rawMask & supportedMask;

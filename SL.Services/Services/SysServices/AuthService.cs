@@ -271,48 +271,29 @@ namespace SL.Services.Services.SysServices
             return new SuccessResponseResult(userModel, "Get profile successfully.");
         }
 
-        public async Task<ResponseResult> UpdateAvatar(long fileId)
+        public Task<ResponseResult> UpdateAvatar(long fileId)
         {
-            var currentUserId = _currentUser.UserId;
-            if (string.IsNullOrEmpty(currentUserId))
-            {
-                return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated, PermissionConstants.ErrorCodes.Unauthenticated);
-            }
-
-            var user = await _identityService.FindByIdAsync(currentUserId);
-            if (user == null)
-            {
-                return new ErrorResponseResult(Strings.Messages.NotFound, PermissionConstants.ErrorCodes.NotFound);
-            }
-
-            var file = await _fileRepository.GetByIdAsync(fileId);
-            if (file == null)
-            {
-                return new ErrorResponseResult("File not found in system.", PermissionConstants.ErrorCodes.NotFound);
-            }
-
-            if (!string.IsNullOrEmpty(file.CreatedBy) && !string.Equals(file.CreatedBy, currentUserId, StringComparison.Ordinal))
-            {
-                return new ErrorResponseResult(
-                    "You are not authorized to use this file.",
-                    PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
-            }
-
-            var updateResult = await _identityService.UpdateAvatarAsync(currentUserId, file.FilePath, currentUserId);
-            if (!updateResult.Succeeded)
-            {
-                return new ErrorResponseResult("Failed to update avatar.");
-            }
-
-            var updatedUser = await _identityService.FindByIdAsync(currentUserId) ?? user;
-            var roles = await _identityService.GetRolesAsync(currentUserId);
-            var snapshot = await _userPermissionService.BuildUserPermissionSnapshotAsync(currentUserId);
-            return new SuccessResponseResult(
-                AuthMappings.EntityToVModel(updatedUser, roles, snapshot?.PermissionVersion, snapshot?.EffectivePermissionMasks),
+            return UpdateUserMediaAsync(
+                fileId,
+                (uid, path, updatedBy) => _identityService.UpdateAvatarAsync(uid, path, updatedBy),
+                "Failed to update avatar.",
                 "Avatar updated successfully.");
         }
 
-        public async Task<ResponseResult> UpdateCoverImage(long fileId)
+        public Task<ResponseResult> UpdateCoverImage(long fileId)
+        {
+            return UpdateUserMediaAsync(
+                fileId,
+                (uid, path, updatedBy) => _identityService.UpdateCoverImageAsync(uid, path, updatedBy),
+                "Failed to update cover image.",
+                "Cover image updated successfully.");
+        }
+
+        private async Task<ResponseResult> UpdateUserMediaAsync(
+            long fileId,
+            Func<string, string, string, Task<IdentityOperationResult>> updateAction,
+            string failureMessage,
+            string successMessage)
         {
             var currentUserId = _currentUser.UserId;
             if (string.IsNullOrEmpty(currentUserId))
@@ -327,7 +308,7 @@ namespace SL.Services.Services.SysServices
             }
 
             var file = await _fileRepository.GetByIdAsync(fileId);
-            if (file == null)
+            if (file == null || file.IsActive != true)
             {
                 return new ErrorResponseResult("File not found in system.", PermissionConstants.ErrorCodes.NotFound);
             }
@@ -339,10 +320,10 @@ namespace SL.Services.Services.SysServices
                     PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
             }
 
-            var updateResult = await _identityService.UpdateCoverImageAsync(currentUserId, file.FilePath, currentUserId);
+            var updateResult = await updateAction(currentUserId, file.FilePath, currentUserId);
             if (!updateResult.Succeeded)
             {
-                return new ErrorResponseResult("Failed to update cover image.");
+                return new ErrorResponseResult(failureMessage);
             }
 
             var updatedUser = await _identityService.FindByIdAsync(currentUserId) ?? user;
@@ -350,7 +331,7 @@ namespace SL.Services.Services.SysServices
             var snapshot = await _userPermissionService.BuildUserPermissionSnapshotAsync(currentUserId);
             return new SuccessResponseResult(
                 AuthMappings.EntityToVModel(updatedUser, roles, snapshot?.PermissionVersion, snapshot?.EffectivePermissionMasks),
-                "Cover image updated successfully.");
+                successMessage);
         }
 
         private async Task<LoginResponse> IssueTokenPairForUserAsync(AppUser user, string successMessage)

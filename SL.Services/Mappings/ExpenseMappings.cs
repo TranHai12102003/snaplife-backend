@@ -21,11 +21,6 @@ namespace SL.Services.Mappings
 
         public static ExpenseItemVModel PostToExpenseItemVModel(Post post)
         {
-            var firstMedia = post.PostMedias
-                .Where(pm => pm.IsActive == true)
-                .OrderBy(pm => pm.DisplayOrder)
-                .FirstOrDefault();
-
             return new ExpenseItemVModel
             {
                 PostId = post.Id,
@@ -37,7 +32,7 @@ namespace SL.Services.Mappings
                 CategoryName = post.ExpenseCategory?.Name ?? "Khác",
                 CategoryIcon = post.ExpenseCategory?.Icon ?? "🍴",
                 CategoryColor = post.ExpenseCategory?.Color ?? "#9E9E9E",
-                ThumbnailUrl = firstMedia?.File?.FilePath,
+                ThumbnailUrl = PostMappings.GetPrimaryThumbnailUrl(post),
                 LocationName = post.LocationName,
                 CreatedDate = post.CreatedDate ?? DateTime.UtcNow
             };

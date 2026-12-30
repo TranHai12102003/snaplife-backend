@@ -15,15 +15,7 @@ namespace SL.Services.Mappings
                 Type = r.Type,
                 Emoji = ReactionEmojiHelper.ResolveEmoji(r.Type, r.Emoji),
                 CreatedDate = r.CreatedDate,
-                User = user != null ? new UserSummaryVModel
-                {
-                    Id = user.Id,
-                    UserName = user.UserName,
-                    FullName = user.FullName,
-                    AvatarUrl = user.AvatarUrl,
-                    Bio = user.Bio,
-                    IsVerified = user.IsVerified
-                } : new UserSummaryVModel()
+                User = user != null ? UserMappings.EntityToSummary(user) : new UserSummaryVModel()
             };
         }
     }
