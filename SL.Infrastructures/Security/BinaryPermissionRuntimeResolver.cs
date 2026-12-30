@@ -40,9 +40,7 @@ namespace SL.Infrastructures.Security
             }
 
             // 2. Extract UserId and PermissionVersion ("pver") from JWT
-            var userId = principal.FindFirst(PermissionConstants.JwtClaimTypes.UserId)?.Value
-                ?? principal.FindFirst(Strings.JwtClaims.Id)?.Value
-                ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var userId = principal.GetUserId();
 
             if (string.IsNullOrWhiteSpace(userId))
             {

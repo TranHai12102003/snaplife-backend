@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using SL.Domain.Common.Constants;
 using SL.Domain.Interfaces.Services;
+using SL.Domain.Security;
 
 namespace SL.Infrastructures.Security
 {
@@ -19,12 +20,7 @@ namespace SL.Infrastructures.Security
 
         public bool IsAuthenticated => User?.Identity?.IsAuthenticated == true;
 
-        public string? UserId =>
-            IsAuthenticated
-                ? User?.FindFirstValue(PermissionConstants.JwtClaimTypes.UserId)
-                  ?? User?.FindFirstValue(Strings.JwtClaims.Id)
-                  ?? User?.FindFirstValue(ClaimTypes.NameIdentifier)
-                : null;
+        public string? UserId => IsAuthenticated ? User.GetUserId() : null;
 
         public string? Email =>
             IsAuthenticated

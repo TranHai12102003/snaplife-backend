@@ -52,7 +52,7 @@ namespace SL.WebApi.Hubs
                 return;
             }
 
-            var userId = ResolveUserId(principal);
+            var userId = principal.GetUserId();
             if (string.IsNullOrWhiteSpace(userId))
             {
                 Context.Abort();
@@ -78,7 +78,7 @@ namespace SL.WebApi.Hubs
 
         public override Task OnDisconnectedAsync(Exception? exception)
         {
-            var userId = ResolveUserId(Context.User);
+            var userId = Context.User.GetUserId();
             if (!string.IsNullOrWhiteSpace(userId))
             {
                 _presenceTracker.RemoveConnection(userId, Context.ConnectionId);
@@ -89,7 +89,7 @@ namespace SL.WebApi.Hubs
 
         public async Task SendTyping(long conversationId, bool isTyping)
         {
-            var userId = ResolveUserId(Context.User);
+            var userId = Context.User.GetUserId();
             if (string.IsNullOrWhiteSpace(userId) || conversationId <= 0)
             {
                 return;
@@ -166,13 +166,6 @@ namespace SL.WebApi.Hubs
 
             var effectiveMask = _maskEngine.CombineGrantOnly(roleMasks, userDirectMask);
             return _maskEngine.HasPermission(effectiveMask, (long)ActionType.View);
-        }
-
-        private static string? ResolveUserId(ClaimsPrincipal? principal)
-        {
-            return principal?.FindFirstValue(ClaimTypes.NameIdentifier)
-                ?? principal?.FindFirstValue(PermissionConstants.JwtClaimTypes.UserId)
-                ?? principal?.FindFirstValue(JwtRegisteredClaimNames.Sub);
         }
     }
 }

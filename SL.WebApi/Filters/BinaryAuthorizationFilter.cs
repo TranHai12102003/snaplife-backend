@@ -155,9 +155,7 @@ namespace SL.WebApi.Filters
 
             if (payload.IsCacheBacked)
             {
-                var userId = user.FindFirst(PermissionConstants.JwtClaimTypes.UserId)?.Value
-                    ?? user.FindFirst(Strings.JwtClaims.Id)?.Value
-                    ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var userId = user.GetUserId();
 
                 if (_runtimeResolver is null || string.IsNullOrWhiteSpace(userId))
                 {

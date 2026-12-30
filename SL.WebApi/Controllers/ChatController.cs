@@ -9,8 +9,7 @@ using SL.WebApi.Attributes;
 namespace SL.WebApi.Controllers
 {
     [Route(Strings.BaseRoute)]
-    [ApiController]
-    public class ChatController : ControllerBase
+    public class ChatController : ApiControllerBase
     {
         private readonly IChatService _chatService;
 
@@ -24,7 +23,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> GetConversations([FromQuery] ConversationFilterVModel filter)
         {
             var result = await _chatService.GetConversationsAsync(filter);
-            return ToActionResult(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpPost("Direct/{targetUserId}")]
@@ -32,7 +31,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> GetOrCreateDirect(string targetUserId)
         {
             var result = await _chatService.GetOrCreateDirectConversationAsync(targetUserId);
-            return ToActionResult(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpPost("ReplyPost")]
@@ -40,7 +39,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> ReplyPost([FromBody] ReplyPostRequest request)
         {
             var result = await _chatService.ReplyToPostAsync(request);
-            return ToActionResult(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpGet("Conversations/{conversationId:long}/Messages")]
@@ -48,7 +47,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> GetMessages(long conversationId, [FromQuery] MessageFilterVModel filter)
         {
             var result = await _chatService.GetMessagesAsync(conversationId, filter);
-            return ToActionResult(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpPost("Conversations/{conversationId:long}/Messages")]
@@ -56,7 +55,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> SendMessage(long conversationId, [FromBody] SendMessageRequest request)
         {
             var result = await _chatService.SendMessageAsync(conversationId, request);
-            return ToActionResult(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpPut("Conversations/{conversationId:long}/Read")]
@@ -64,7 +63,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> MarkAsRead(long conversationId)
         {
             var result = await _chatService.MarkAsReadAsync(conversationId);
-            return ToActionResult(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpDelete("Messages/{messageId:long}")]
@@ -72,32 +71,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> RecallMessage(long messageId)
         {
             var result = await _chatService.RecallMessageAsync(messageId);
-            return ToActionResult(result);
-        }
-
-        private ActionResult<ResponseResult> ToActionResult(ResponseResult result)
-        {
-            if (result.IsSuccess)
-            {
-                return Ok(result);
-            }
-
-            if (result.ErrorCode == PermissionConstants.ErrorCodes.Unauthenticated)
-            {
-                return Unauthorized(result);
-            }
-
-            if (result.ErrorCode == PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission)
-            {
-                return StatusCode(StatusCodes.Status403Forbidden, result);
-            }
-
-            if (result.ErrorCode == PermissionConstants.ErrorCodes.NotFound)
-            {
-                return NotFound(result);
-            }
-
-            return BadRequest(result);
+            return ToResponseActionResult(result);
         }
     }
 }

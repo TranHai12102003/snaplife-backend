@@ -213,11 +213,7 @@ namespace SL.Services.Services
                         .Select(p => new FoodCalendarSnapItemVModel
                         {
                             PostId = p.Id,
-                            ThumbnailUrl = p.PostMedias
-                                .Where(pm => pm.IsActive == true && pm.File != null && !string.IsNullOrEmpty(pm.File.FilePath))
-                                .OrderBy(pm => pm.DisplayOrder)
-                                .Select(pm => pm.File!.FilePath)
-                                .FirstOrDefault(),
+                            ThumbnailUrl = PostMappings.GetPrimaryThumbnailUrl(p),
                             FoodName = p.FoodName,
                             CategoryName = p.ExpenseCategory?.Name,
                             Amount = p.Amount ?? 0,

@@ -10,8 +10,7 @@ using SL.WebApi.Attributes;
 namespace SL.WebApi.Controllers
 {
     [Route(Strings.BaseRoute)]
-    [ApiController]
-    public class PostController : ControllerBase
+    public class PostController : ApiControllerBase
     {
         private readonly IPostService _postService;
 
@@ -25,11 +24,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> Create([FromBody] PostCreateRequest request)
         {
             var result = await _postService.CreatePostAsync(request);
-            if (!result.IsSuccess)
-            {
-                return ToFailureResult(result);
-            }
-            return Ok(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpPut("Update/{id}")]
@@ -37,11 +32,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> Update(long id, [FromBody] PostUpdateRequest request)
         {
             var result = await _postService.UpdatePostAsync(id, request);
-            if (!result.IsSuccess)
-            {
-                return ToFailureResult(result);
-            }
-            return Ok(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpDelete("Delete/{id}")]
@@ -49,11 +40,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> Delete(long id)
         {
             var result = await _postService.DeletePostAsync(id);
-            if (!result.IsSuccess)
-            {
-                return ToFailureResult(result);
-            }
-            return Ok(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpPost("TogglePin/{id}")]
@@ -61,11 +48,7 @@ namespace SL.WebApi.Controllers
         public async Task<ActionResult<ResponseResult>> TogglePin(long id)
         {
             var result = await _postService.TogglePinPostAsync(id);
-            if (!result.IsSuccess)
-            {
-                return ToFailureResult(result);
-            }
-            return Ok(result);
+            return ToResponseActionResult(result);
         }
 
         [HttpGet("{id}")]
@@ -102,15 +85,6 @@ namespace SL.WebApi.Controllers
         {
             var result = await _postService.GetPostsByHashtagAsync(tag, filter);
             return Ok(result);
-        }
-
-        private ActionResult<ResponseResult> ToFailureResult(ResponseResult result)
-        {
-            if (result.ErrorCode == PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission)
-            {
-                return StatusCode(StatusCodes.Status403Forbidden, result);
-            }
-            return BadRequest(result);
         }
     }
 }

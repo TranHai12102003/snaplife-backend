@@ -32,6 +32,20 @@ namespace SL.Services.Mappings
             };
         }
 
+        public static string? GetPrimaryThumbnailUrl(Post? post)
+        {
+            if (post?.PostMedias == null || post.PostMedias.Count == 0)
+            {
+                return null;
+            }
+
+            return post.PostMedias
+                .Where(pm => pm.IsActive == true && pm.File != null && !string.IsNullOrEmpty(pm.File.FilePath))
+                .OrderBy(pm => pm.DisplayOrder)
+                .Select(pm => pm.File!.FilePath)
+                .FirstOrDefault();
+        }
+
         public static PostMediaVModel MediaToVModel(PostMedia pm)
         {
             return new PostMediaVModel
@@ -82,15 +96,7 @@ namespace SL.Services.Mappings
                     : null,
                 IsPinned = post.IsPinned,
                 CreatedDate = post.CreatedDate,
-                Author = author != null ? new UserSummaryVModel
-                {
-                    Id = author.Id,
-                    UserName = author.UserName,
-                    FullName = author.FullName,
-                    AvatarUrl = author.AvatarUrl,
-                    Bio = author.Bio,
-                    IsVerified = author.IsVerified
-                } : new UserSummaryVModel(),
+                Author = author != null ? UserMappings.EntityToSummary(author) : new UserSummaryVModel(),
                 Medias = post.PostMedias != null
                     ? post.PostMedias
                         .Where(pm => pm.IsActive == true)

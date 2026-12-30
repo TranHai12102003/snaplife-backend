@@ -7,6 +7,7 @@ using SL.Domain.Interfaces.Services;
 using SL.Domain.IServices;
 using SL.Domain.VModels.Chat;
 using SL.Domain.VModels.User;
+using SL.Services.Mappings;
 
 namespace SL.Services.Services
 {
@@ -111,7 +112,7 @@ namespace SL.Services.Services
                 UserSummaryVModel? otherUserVm = null;
                 if (otherParticipant != null && usersMap.TryGetValue(otherParticipant.UserId, out var appUser))
                 {
-                    otherUserVm = MapUserSummary(appUser, friendIds.Contains(appUser.Id));
+                    otherUserVm = UserMappings.EntityToSummary(appUser, isFriend: friendIds.Contains(appUser.Id));
                 }
 
                 unreadMap.TryGetValue(conv.Id, out var unreadCount);
@@ -180,7 +181,7 @@ namespace SL.Services.Services
                 Id = conversation.Id,
                 Type = conversation.Type,
                 GroupId = conversation.GroupId,
-                OtherUser = MapUserSummary(targetUser, isFriend: true),
+                OtherUser = UserMappings.EntityToSummary(targetUser, isFriend: true),
                 LastMessageId = conversation.LastMessageId,
                 LastMessagePreview = conversation.LastMessagePreview,
                 LastMessageAt = conversation.LastMessageAt ?? conversation.CreatedDate,
@@ -332,7 +333,7 @@ namespace SL.Services.Services
                 var otherAppUser = await _identityService.FindByIdAsync(otherParticipant.UserId);
                 if (otherAppUser != null)
                 {
-                    otherUserVm = MapUserSummary(otherAppUser, isFriend);
+                    otherUserVm = UserMappings.EntityToSummary(otherAppUser, isFriend: isFriend);
                     if (otherAppUser.IsActive != true)
                     {
                         canSendMessage = false;
@@ -721,20 +722,6 @@ namespace SL.Services.Services
             return raw.Length <= MaxPreviewLength ? raw : raw[..(MaxPreviewLength - 1)] + "…";
         }
 
-        private static UserSummaryVModel MapUserSummary(AppUser user, bool isFriend)
-        {
-            return new UserSummaryVModel
-            {
-                Id = user.Id,
-                UserName = user.UserName,
-                FullName = user.FullName,
-                AvatarUrl = user.AvatarUrl,
-                Bio = user.Bio,
-                IsVerified = user.IsVerified,
-                IsFriend = isFriend
-            };
-        }
-
         private static ChatMessageVModel MapMessage(
             Message message,
             string viewerUserId,
@@ -784,11 +771,7 @@ namespace SL.Services.Services
                 else
                 {
                     usersMap.TryGetValue(post!.UserId, out var postAuthor);
-                    var firstMediaPath = post.PostMedias
-                        .Where(pm => pm.IsActive == true)
-                        .OrderBy(pm => pm.DisplayOrder)
-                        .Select(pm => pm.File?.FilePath)
-                        .FirstOrDefault(fp => !string.IsNullOrEmpty(fp));
+                    var firstMediaPath = PostMappings.GetPrimaryThumbnailUrl(post);
 
                     var isPostOwner = !string.IsNullOrEmpty(viewerUserId) && post.UserId == viewerUserId;
                     var showOwnerExpense = isPostOwner && post.IsExpense;
