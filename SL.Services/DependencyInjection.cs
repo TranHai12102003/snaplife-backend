@@ -16,6 +16,7 @@ namespace SL.Services
             services.AddScoped<IFileService, FileService>();
             services.AddScoped<IUserService, UserService>();
             services.AddScoped<IRelationshipService, RelationshipService>();
+            services.AddScoped<IPostVisibilityService, PostVisibilityService>();
             services.AddScoped<IPostService, PostService>();
             services.AddScoped<IReactionService, ReactionService>();
             services.AddScoped<IExpenseService, ExpenseService>();

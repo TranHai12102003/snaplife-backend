@@ -74,6 +74,11 @@ namespace SL.WebApi.Controllers
             var targetYear = year ?? DateTime.UtcNow.Year;
             var targetMonth = month ?? DateTime.UtcNow.Month;
 
+            if (targetYear < 2000 || targetYear > 2100)
+            {
+                return BadRequest(new ErrorResponseResult("Năm không hợp lệ. Phải từ 2000 đến 2100."));
+            }
+
             if (targetMonth < 1 || targetMonth > 12)
             {
                 return BadRequest(new ErrorResponseResult("Tháng không hợp lệ. Phải từ 1 đến 12."));

@@ -23,7 +23,7 @@ namespace SL.Tests.Services
         private ReactionService CreateSut() => new(
             _postRepoMock.Object,
             _reactionRepoMock.Object,
-            _relationshipRepoMock.Object,
+            new PostVisibilityService(_relationshipRepoMock.Object, _postRepoMock.Object),
             _notificationRepoMock.Object,
             _identityMock.Object,
             _uowMock.Object,
@@ -90,13 +90,14 @@ namespace SL.Tests.Services
 
             Assert.True(res.IsSuccess);
             Assert.True(res.IsReacted);
-            Assert.Equal(1, res.TotalReactions);
+            // Locket privacy: HTTP response hides aggregate counts & top emojis from non-owner actor
+            Assert.Equal(0, res.TotalReactions);
+            Assert.Empty(res.TopReactions);
+            Assert.Empty(res.TopReactionEmojis);
 
+            // SignalR broadcasts split payloads: owner receives full count (1), actor receives zeroed aggregates (0)
             _notifierMock.Verify(x => x.NotifyPostReactionUpdatedAsync(
-                It.Is<IReadOnlyCollection<string>>(ids =>
-                    ids.Count == 2 &&
-                    ids.Contains(authorId) &&
-                    ids.Contains(actorId)),
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains(authorId)),
                 It.Is<PostReactionUpdatedEvent>(e =>
                     e.PostId == 10 &&
                     e.PostAuthorId == authorId &&
@@ -104,6 +105,18 @@ namespace SL.Tests.Services
                     e.IsReacted &&
                     e.CurrentReaction == ReactionType.Haha &&
                     e.TotalReactions == 1),
+                It.IsAny<CancellationToken>()), Times.Once);
+
+            _notifierMock.Verify(x => x.NotifyPostReactionUpdatedAsync(
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains(actorId)),
+                It.Is<PostReactionUpdatedEvent>(e =>
+                    e.PostId == 10 &&
+                    e.ActorId == actorId &&
+                    e.IsReacted &&
+                    e.CurrentReaction == ReactionType.Haha &&
+                    e.TotalReactions == 0 &&
+                    e.TopReactions.Count == 0 &&
+                    e.TopReactionEmojis.Count == 0),
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -146,7 +159,8 @@ namespace SL.Tests.Services
             var updateRes = await sut.ReactToPostAsync(10, new ReactionRequest { Type = ReactionType.Wow });
             Assert.True(updateRes.IsSuccess);
             Assert.Equal(ReactionType.Wow, updateRes.CurrentReaction);
-            Assert.Equal(1, updateRes.TotalReactions);
+            Assert.Equal(0, updateRes.TotalReactions);
+            Assert.Equal(1, post.LikeCount);
 
             // 2) Remove Wow (toggle same type)
             _reactionRepoMock.Setup(x => x.GetTopReactionTypesAsync(10, 3))
@@ -156,14 +170,15 @@ namespace SL.Tests.Services
             Assert.True(removeRes.IsSuccess);
             Assert.False(removeRes.IsReacted);
             Assert.Equal(0, removeRes.TotalReactions);
+            Assert.Equal(0, post.LikeCount);
 
             _notifierMock.Verify(x => x.NotifyPostReactionUpdatedAsync(
-                It.IsAny<IReadOnlyCollection<string>>(),
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains(authorId)),
                 It.Is<PostReactionUpdatedEvent>(e => e.IsReacted && e.CurrentReaction == ReactionType.Wow && e.TotalReactions == 1),
                 It.IsAny<CancellationToken>()), Times.Once);
 
             _notifierMock.Verify(x => x.NotifyPostReactionUpdatedAsync(
-                It.IsAny<IReadOnlyCollection<string>>(),
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains(authorId)),
                 It.Is<PostReactionUpdatedEvent>(e => !e.IsReacted && e.CurrentReaction == null && e.TotalReactions == 0),
                 It.IsAny<CancellationToken>()), Times.Once);
         }
@@ -218,9 +233,11 @@ namespace SL.Tests.Services
 
             var sut = CreateSut();
 
-            // 0) Rejects arbitrary non-emoji text
+            // 0) Rejects arbitrary non-emoji text & plain ASCII punctuation
             var invalidRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "hello" });
             Assert.False(invalidRes.IsSuccess);
+            var punctuationRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "!!!" });
+            Assert.False(punctuationRes.IsSuccess);
 
             // 1) Add custom emoji 🥺
             Reaction? savedReaction = null;
@@ -238,9 +255,14 @@ namespace SL.Tests.Services
             Assert.True(addRes.IsSuccess);
             Assert.True(addRes.IsReacted);
             Assert.Equal("🥺", addRes.CurrentReactionEmoji);
-            Assert.Contains("🥺", addRes.TopReactionEmojis);
+            Assert.Empty(addRes.TopReactionEmojis);
 
-            // 2) Update 🥺 -> 🫶
+            // 2) Update 🥺 -> 1️⃣ (keycap emoji allowed)
+            var keycapRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "1\uFE0F\u20E3" });
+            Assert.True(keycapRes.IsSuccess);
+            Assert.Equal("1\uFE0F\u20E3", keycapRes.CurrentReactionEmoji);
+
+            // 2b) Update 1️⃣ -> 🫶
             var updateRes = await sut.ReactToPostAsync(30, new ReactionRequest { Emoji = "🫶" });
             Assert.True(updateRes.IsSuccess);
             Assert.True(updateRes.IsReacted);

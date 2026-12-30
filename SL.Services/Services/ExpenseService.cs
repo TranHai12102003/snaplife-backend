@@ -202,9 +202,6 @@ namespace SL.Services.Services
                 .GroupBy(p => DateOnly.FromDateTime(p.CreatedDate!.Value))
                 .Select(g =>
                 {
-                    var firstPostWithMedia = g.FirstOrDefault(p => p.PostMedias.Any(pm => pm.File != null));
-                    var thumbUrl = firstPostWithMedia?.PostMedias.FirstOrDefault()?.File?.FilePath;
-
                     var foodNames = g
                         .Where(p => !string.IsNullOrEmpty(p.FoodName))
                         .Select(p => p.FoodName!)
@@ -217,7 +214,7 @@ namespace SL.Services.Services
                         {
                             PostId = p.Id,
                             ThumbnailUrl = p.PostMedias
-                                .Where(pm => pm.File != null && !string.IsNullOrEmpty(pm.File.FilePath))
+                                .Where(pm => pm.IsActive == true && pm.File != null && !string.IsNullOrEmpty(pm.File.FilePath))
                                 .OrderBy(pm => pm.DisplayOrder)
                                 .Select(pm => pm.File!.FilePath)
                                 .FirstOrDefault(),
@@ -229,6 +226,10 @@ namespace SL.Services.Services
                             CreatedDate = p.CreatedDate!.Value
                         })
                         .ToList();
+
+                    var thumbUrl = items
+                        .Select(i => i.ThumbnailUrl)
+                        .FirstOrDefault(u => !string.IsNullOrEmpty(u));
 
                     return new FoodCalendarDayVModel
                     {

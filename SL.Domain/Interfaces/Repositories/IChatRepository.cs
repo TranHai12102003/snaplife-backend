@@ -6,8 +6,8 @@ namespace SL.Domain.Interfaces.Repositories
     {
         Task<Conversation?> GetConversationByIdAsync(long conversationId, bool includeParticipants = true);
         Task<Conversation?> GetDirectConversationByKeyAsync(string directKey, bool includeParticipants = true);
-        Task<List<Conversation>> GetUserConversationsAsync(string userId, int pageNumber, int pageSize);
-        Task<long> CountUserConversationsAsync(string userId);
+        Task<List<Conversation>> GetUserConversationsAsync(string userId, int pageNumber, int pageSize, IReadOnlyCollection<string>? blockedUserIds = null, string? searchString = null);
+        Task<long> CountUserConversationsAsync(string userId, IReadOnlyCollection<string>? blockedUserIds = null, string? searchString = null);
         Task<Dictionary<long, int>> GetUnreadCountsForUserAsync(string userId, IReadOnlyCollection<long> conversationIds);
         Task<int> GetTotalUnreadCountForUserAsync(string userId, IReadOnlyCollection<string>? blockedUserIds = null);
         Task AddConversationAsync(Conversation conversation);

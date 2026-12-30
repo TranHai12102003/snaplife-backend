@@ -25,7 +25,7 @@ namespace SL.Domain.VModels.Post
         public string Currency { get; set; } = "VND";
         public string? FoodName { get; set; }
         public long? ExpenseCategoryId { get; set; }
-        public bool ShowAmountToFriends { get; set; } = true;
+        public bool ShowAmountToFriends { get; set; } = false;
 
         // Hội nhóm (nếu đăng trong Squad)
         public long? GroupId { get; set; }

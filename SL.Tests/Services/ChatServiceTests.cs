@@ -33,6 +33,7 @@ namespace SL.Tests.Services
             _postRepoMock.Object,
             _fileRepoMock.Object,
             _relationshipRepoMock.Object,
+            new PostVisibilityService(_relationshipRepoMock.Object, _postRepoMock.Object),
             _identityMock.Object,
             _uowMock.Object,
             _currentUserMock.Object,
@@ -354,6 +355,62 @@ namespace SL.Tests.Services
 
             Assert.False(result.IsSuccess);
             Assert.Equal(PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission, result.ErrorCode);
+        }
+
+        [Fact]
+        public async Task SendMessageAsync_WhenRecipientCannotViewSpecificFriendsRepliedPost_ReturnsForbidden()
+        {
+            const string senderId = "user-b";
+            const string recipientId = "user-c";
+            const string postAuthorId = "user-a";
+
+            _currentUserMock.Setup(x => x.UserId).Returns(senderId);
+            _chatRepoMock.Setup(x => x.GetConversationByIdAsync(25, true))
+                .ReturnsAsync(new Conversation
+                {
+                    Id = 25,
+                    Type = ConversationType.Direct,
+                    IsActive = true,
+                    Participants = new List<ConversationParticipant>
+                    {
+                        new() { ConversationId = 25, UserId = senderId, IsActive = true },
+                        new() { ConversationId = 25, UserId = recipientId, IsActive = true }
+                    }
+                });
+
+            // B and C are friends
+            _relationshipRepoMock.Setup(x => x.IsBlockedAsync(senderId, recipientId)).ReturnsAsync(false);
+            _relationshipRepoMock.Setup(x => x.IsFriendAsync(senderId, recipientId)).ReturnsAsync(true);
+
+            // A's SpecificFriends post is visible ONLY to B, NOT to C
+            _relationshipRepoMock.Setup(x => x.IsBlockedAsync(senderId, postAuthorId)).ReturnsAsync(false);
+            _relationshipRepoMock.Setup(x => x.IsFriendAsync(senderId, postAuthorId)).ReturnsAsync(true);
+            _relationshipRepoMock.Setup(x => x.IsBlockedAsync(recipientId, postAuthorId)).ReturnsAsync(false);
+            _relationshipRepoMock.Setup(x => x.IsFriendAsync(recipientId, postAuthorId)).ReturnsAsync(true);
+
+            _postRepoMock.Setup(x => x.GetActiveByIdWithDetailsAsync(77))
+                .ReturnsAsync(new Post
+                {
+                    Id = 77,
+                    UserId = postAuthorId,
+                    Privacy = PrivacyLevel.SpecificFriends,
+                    IsActive = true,
+                    PostRecipients = new List<PostRecipient>
+                    {
+                        new() { PostId = 77, UserId = senderId }
+                    }
+                });
+
+            var sut = CreateSut();
+            var result = await sut.SendMessageAsync(25, new SendMessageRequest
+            {
+                Content = "Xem ảnh của A nè",
+                RepliedPostId = 77
+            });
+
+            Assert.False(result.IsSuccess);
+            Assert.Equal(PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission, result.ErrorCode);
+            _chatRepoMock.Verify(x => x.AddMessageAsync(It.IsAny<Message>()), Times.Never);
         }
     }
 }

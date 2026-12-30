@@ -16,6 +16,8 @@ namespace SL.Services.Services
         private readonly IPostRepository _postRepository;
         private readonly IFileRepository _fileRepository;
         private readonly IRelationshipRepository _relationshipRepository;
+        private readonly IExpenseRepository _expenseRepository;
+        private readonly IPostVisibilityService _postVisibility;
         private readonly IIdentityService _identityService;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ICurrentUserService _currentUser;
@@ -24,6 +26,8 @@ namespace SL.Services.Services
             IPostRepository postRepository,
             IFileRepository fileRepository,
             IRelationshipRepository relationshipRepository,
+            IExpenseRepository expenseRepository,
+            IPostVisibilityService postVisibility,
             IIdentityService identityService,
             IUnitOfWork unitOfWork,
             ICurrentUserService currentUser)
@@ -31,6 +35,8 @@ namespace SL.Services.Services
             _postRepository = postRepository;
             _fileRepository = fileRepository;
             _relationshipRepository = relationshipRepository;
+            _expenseRepository = expenseRepository;
+            _postVisibility = postVisibility;
             _identityService = identityService;
             _unitOfWork = unitOfWork;
             _currentUser = currentUser;
@@ -48,6 +54,16 @@ namespace SL.Services.Services
             if (currentUser == null || currentUser.IsActive != true)
             {
                 return new ErrorResponseResult("User account not found or inactive.");
+            }
+
+            var expenseValidationError = await ValidateExpenseInputsAsync(
+                currentUserId,
+                request.IsExpense,
+                request.Amount,
+                request.ExpenseCategoryId);
+            if (expenseValidationError != null)
+            {
+                return new ErrorResponseResult(expenseValidationError);
             }
 
             List<string> validRecipientIds = new();
@@ -145,6 +161,16 @@ namespace SL.Services.Services
                     PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
             }
 
+            var expenseValidationError = await ValidateExpenseInputsAsync(
+                currentUserId,
+                request.IsExpense,
+                request.Amount,
+                request.ExpenseCategoryId);
+            if (expenseValidationError != null)
+            {
+                return new ErrorResponseResult(expenseValidationError);
+            }
+
             List<string> validRecipientIds = new();
             if (request.Privacy == PrivacyLevel.SpecificFriends)
             {
@@ -171,28 +197,30 @@ namespace SL.Services.Services
             post.UpdatedDate = DateTime.UtcNow;
             post.UpdatedBy = currentUserId;
 
-            if (post.PostRecipients.Count > 0)
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                _postRepository.RemovePostRecipients(post.PostRecipients);
-            }
-            if (validRecipientIds.Count > 0)
-            {
-                var nowUtc = DateTime.UtcNow;
-                await _postRepository.AddPostRecipientsAsync(validRecipientIds.Select(uid => new PostRecipient
+                if (post.PostRecipients.Count > 0)
                 {
-                    PostId = post.Id,
-                    UserId = uid,
-                    CreatedDate = nowUtc
-                }));
-            }
+                    _postRepository.RemovePostRecipients(post.PostRecipients);
+                }
+                if (validRecipientIds.Count > 0)
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    await _postRepository.AddPostRecipientsAsync(validRecipientIds.Select(uid => new PostRecipient
+                    {
+                        PostId = post.Id,
+                        UserId = uid,
+                        CreatedDate = nowUtc
+                    }));
+                }
 
-            if (oldContent != request.Content)
-            {
-                _postRepository.RemovePostHashtags(post.PostHashtags);
-                await ProcessHashtagsAsync(post.Id, request.Content);
-            }
+                if (oldContent != request.Content)
+                {
+                    await SyncPostHashtagsAsync(post, request.Content);
+                }
 
-            await _unitOfWork.SaveChangesAsync();
+                await _unitOfWork.SaveChangesAsync();
+            });
 
             return new SuccessResponseResult("Snap updated successfully.");
         }
@@ -205,7 +233,7 @@ namespace SL.Services.Services
                 return new ErrorResponseResult(Strings.Messages.UserNotAuthenticated);
             }
 
-            var post = await _postRepository.GetActiveByIdAsync(postId);
+            var post = await _postRepository.GetActiveByIdAsync(postId, includeHashtags: true);
             if (post == null)
             {
                 return new ErrorResponseResult("Snap not found.");
@@ -218,12 +246,23 @@ namespace SL.Services.Services
                     PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
             }
 
-            post.IsActive = false;
-            post.UpdatedDate = DateTime.UtcNow;
-            post.UpdatedBy = currentUserId;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                post.IsActive = false;
+                post.UpdatedDate = DateTime.UtcNow;
+                post.UpdatedBy = currentUserId;
 
-            await _identityService.IncrementPostsCountAsync(currentUserId, -1);
-            await _unitOfWork.SaveChangesAsync();
+                foreach (var ph in post.PostHashtags)
+                {
+                    if (ph.Hashtag != null && ph.Hashtag.UsageCount > 0)
+                    {
+                        ph.Hashtag.UsageCount--;
+                    }
+                }
+
+                await _identityService.IncrementPostsCountAsync(currentUserId, -1);
+                await _unitOfWork.SaveChangesAsync();
+            });
 
             return new SuccessResponseResult("Snap deleted successfully.");
         }
@@ -263,31 +302,7 @@ namespace SL.Services.Services
             var currentUserId = _currentUser.UserId;
 
             var post = await _postRepository.GetActiveByIdWithDetailsAsync(postId);
-            if (post == null) return null;
-
-            if (!string.IsNullOrEmpty(currentUserId) && currentUserId != post.UserId)
-            {
-                if (await _relationshipRepository.IsBlockedAsync(currentUserId, post.UserId))
-                {
-                    return null;
-                }
-
-                if (post.Privacy == PrivacyLevel.Private) return null;
-
-                if (post.Privacy == PrivacyLevel.Friends &&
-                    !await _relationshipRepository.IsFriendAsync(currentUserId, post.UserId))
-                {
-                    return null;
-                }
-
-                if (post.Privacy == PrivacyLevel.SpecificFriends &&
-                    (!await _relationshipRepository.IsFriendAsync(currentUserId, post.UserId) ||
-                     !post.PostRecipients.Any(r => r.UserId == currentUserId)))
-                {
-                    return null;
-                }
-            }
-            else if (string.IsNullOrEmpty(currentUserId) && post.Privacy != PrivacyLevel.Public)
+            if (post == null || !await _postVisibility.CanViewPostAsync(post, currentUserId))
             {
                 return null;
             }
@@ -412,13 +427,84 @@ namespace SL.Services.Services
                 .ToList();
         }
 
+        private async Task<string?> ValidateExpenseInputsAsync(
+            string currentUserId,
+            bool isExpense,
+            decimal? amount,
+            long? expenseCategoryId)
+        {
+            if (!isExpense) return null;
+
+            if (amount.HasValue && amount.Value < 0)
+            {
+                return "Số tiền chi tiêu không được âm.";
+            }
+
+            if (expenseCategoryId.HasValue)
+            {
+                var category = await _expenseRepository.GetCategoryByIdAsync(expenseCategoryId.Value);
+                if (category == null || category.IsActive != true || (!category.IsDefault && category.UserId != currentUserId))
+                {
+                    return "Danh mục chi tiêu không tồn tại hoặc không thuộc về bạn.";
+                }
+            }
+
+            return null;
+        }
+
+        private static List<string> ExtractHashtags(string? content)
+        {
+            if (string.IsNullOrWhiteSpace(content)) return new List<string>();
+            var matches = Regex.Matches(content, @"#(\w+)");
+            return matches
+                .Select(m => m.Groups[1].Value.ToLowerInvariant())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+        }
+
         private async Task ProcessHashtagsAsync(long postId, string? content)
         {
-            if (string.IsNullOrWhiteSpace(content)) return;
+            var tags = ExtractHashtags(content);
+            await AttachHashtagsAsync(postId, tags);
+        }
 
-            var matches = Regex.Matches(content, @"#(\w+)");
-            var tags = matches.Select(m => m.Groups[1].Value.ToLowerInvariant()).Distinct().ToList();
+        private async Task SyncPostHashtagsAsync(Post post, string? newContent)
+        {
+            var newTags = new HashSet<string>(ExtractHashtags(newContent), StringComparer.Ordinal);
+            var existingTags = new HashSet<string>(StringComparer.Ordinal);
+            var toRemove = new List<PostHashtag>();
 
+            foreach (var ph in post.PostHashtags)
+            {
+                var tag = ph.Hashtag?.Tag?.ToLowerInvariant();
+                if (tag != null && newTags.Contains(tag))
+                {
+                    existingTags.Add(tag);
+                }
+                else
+                {
+                    toRemove.Add(ph);
+                    if (ph.Hashtag != null && ph.Hashtag.UsageCount > 0)
+                    {
+                        ph.Hashtag.UsageCount--;
+                    }
+                }
+            }
+
+            if (toRemove.Count > 0)
+            {
+                _postRepository.RemovePostHashtags(toRemove);
+            }
+
+            var toAdd = newTags.Where(t => !existingTags.Contains(t)).ToList();
+            if (toAdd.Count > 0)
+            {
+                await AttachHashtagsAsync(post.Id, toAdd);
+            }
+        }
+
+        private async Task AttachHashtagsAsync(long postId, IEnumerable<string> tags)
+        {
             foreach (var tag in tags)
             {
                 var hashtag = await _postRepository.GetHashtagByTagAsync(tag);

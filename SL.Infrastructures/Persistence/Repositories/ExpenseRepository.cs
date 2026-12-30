@@ -47,6 +47,9 @@ namespace SL.Infrastructures.Persistence.Repositories
 
         public async Task<(long TotalRecords, List<Post> Posts)> GetExpenseHistoryAsync(string currentUserId, ExpenseFilterParams filter)
         {
+            var pageNumber = Math.Max(1, filter.PageNumber);
+            var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+
             var baseQuery = _context.Posts
                 .AsNoTracking()
                 .Where(p => p.UserId == currentUserId && p.IsExpense == true)
@@ -59,8 +62,8 @@ namespace SL.Infrastructures.Persistence.Repositories
                 .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
                     .ThenInclude(pm => pm.File)
                 .OrderByDescending(p => p.CreatedDate)
-                .Skip((filter.PageNumber - 1) * filter.PageSize)
-                .Take(filter.PageSize)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
                 .ToListAsync();
 
             return (totalRecords, posts);
@@ -89,7 +92,7 @@ namespace SL.Infrastructures.Persistence.Repositories
         private static Expression<Func<Post, bool>> BuildQueryable(ExpenseFilterParams fParams)
         {
             return p =>
-                (fParams.IsActive == null || p.IsActive == fParams.IsActive) &&
+                p.IsActive == true &&
                 (!fParams.CategoryId.HasValue || p.ExpenseCategoryId == fParams.CategoryId.Value) &&
                 (!fParams.MinAmount.HasValue || p.Amount >= fParams.MinAmount.Value) &&
                 (!fParams.MaxAmount.HasValue || p.Amount <= fParams.MaxAmount.Value) &&

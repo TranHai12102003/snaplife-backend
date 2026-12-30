@@ -28,7 +28,8 @@ namespace SL.Infrastructures.Persistence.Repositories
             IQueryable<Post> query = _context.Posts;
             if (includeHashtags)
             {
-                query = query.Include(p => p.PostHashtags);
+                query = query.Include(p => p.PostHashtags)
+                    .ThenInclude(ph => ph.Hashtag);
             }
             if (includeRecipients)
             {
@@ -64,9 +65,12 @@ namespace SL.Infrastructures.Persistence.Repositories
             IReadOnlyCollection<string> blockedUserIds,
             PostFilterVModel filter)
         {
+            var pageNumber = Math.Max(1, filter.PageNumber);
+            var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+
             var baseQuery = _context.Posts
                 .AsNoTracking()
-                .Where(BuildQueryable(filter))
+                .Where(BuildQueryable(filter, currentUserId))
                 .Where(p => p.GroupId == null)
                 .Where(p => !blockedUserIds.Contains(p.UserId) && feedAuthorIds.Contains(p.UserId))
                 .Where(p =>
@@ -78,16 +82,10 @@ namespace SL.Infrastructures.Persistence.Repositories
             // CountAsync before heavy Includes
             var totalRecords = await baseQuery.CountAsync();
 
-            var posts = await baseQuery
-                .Include(p => p.ExpenseCategory)
-                .Include(p => p.PostRecipients)
-                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
-                    .ThenInclude(pm => pm.File)
-                .Include(p => p.PostHashtags)
-                    .ThenInclude(ph => ph.Hashtag)
+            var posts = await ApplyDetailIncludes(baseQuery)
                 .OrderByDescending(p => p.CreatedDate)
-                .Skip((filter.PageNumber - 1) * filter.PageSize)
-                .Take(filter.PageSize)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
                 .ToListAsync();
 
             return (totalRecords, posts);
@@ -100,9 +98,13 @@ namespace SL.Infrastructures.Persistence.Repositories
             PostFilterVModel filter,
             string? viewerUserId = null)
         {
+            var pageNumber = Math.Max(1, filter.PageNumber);
+            var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+            var effectiveViewerId = isSelf ? targetUserId : viewerUserId;
+
             var baseQuery = _context.Posts
                 .AsNoTracking()
-                .Where(BuildQueryable(filter))
+                .Where(BuildQueryable(filter, effectiveViewerId))
                 .Where(p => p.GroupId == null)
                 .Where(p => p.UserId == targetUserId);
 
@@ -120,17 +122,11 @@ namespace SL.Infrastructures.Persistence.Repositories
 
             var totalRecords = await baseQuery.CountAsync();
 
-            var posts = await baseQuery
-                .Include(p => p.ExpenseCategory)
-                .Include(p => p.PostRecipients)
-                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
-                    .ThenInclude(pm => pm.File)
-                .Include(p => p.PostHashtags)
-                    .ThenInclude(ph => ph.Hashtag)
+            var posts = await ApplyDetailIncludes(baseQuery)
                 .OrderByDescending(p => p.IsPinned)
                 .ThenByDescending(p => p.CreatedDate)
-                .Skip((filter.PageNumber - 1) * filter.PageSize)
-                .Take(filter.PageSize)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
                 .ToListAsync();
 
             return (totalRecords, posts);
@@ -142,25 +138,24 @@ namespace SL.Infrastructures.Persistence.Repositories
             IReadOnlyCollection<string> blockedUserIds,
             PostFilterVModel filter)
         {
+            var pageNumber = Math.Max(1, filter.PageNumber);
+            var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+
             var baseQuery = _context.PostHashtags
                 .AsNoTracking()
                 .Where(ph => ph.Hashtag.Tag == normalizedTag && ph.Post.IsActive == true)
                 .Select(ph => ph.Post)
-                .Where(BuildQueryable(filter))
+                .Where(BuildQueryable(filter, currentUserId))
+                .Where(p => p.GroupId == null)
                 .Where(p => !blockedUserIds.Contains(p.UserId))
                 .Where(p => p.Privacy == PrivacyLevel.Public || p.UserId == currentUserId);
 
             var totalRecords = await baseQuery.CountAsync();
 
-            var posts = await baseQuery
-                .Include(p => p.ExpenseCategory)
-                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
-                    .ThenInclude(pm => pm.File)
-                .Include(p => p.PostHashtags)
-                    .ThenInclude(ph => ph.Hashtag)
+            var posts = await ApplyDetailIncludes(baseQuery)
                 .OrderByDescending(p => p.CreatedDate)
-                .Skip((filter.PageNumber - 1) * filter.PageSize)
-                .Take(filter.PageSize)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
                 .ToListAsync();
 
             return (totalRecords, posts);
@@ -271,16 +266,37 @@ namespace SL.Infrastructures.Persistence.Repositories
             _context.PostRecipients.RemoveRange(postRecipients);
         }
 
-        private static Expression<Func<Post, bool>> BuildQueryable(PostFilterVModel fParams)
+        private static IQueryable<Post> ApplyDetailIncludes(IQueryable<Post> query)
         {
+            return query
+                .Include(p => p.ExpenseCategory)
+                .Include(p => p.PostRecipients)
+                .Include(p => p.PostMedias.Where(pm => pm.IsActive == true).OrderBy(pm => pm.DisplayOrder))
+                    .ThenInclude(pm => pm.File)
+                .Include(p => p.PostHashtags)
+                    .ThenInclude(ph => ph.Hashtag);
+        }
+
+        private static Expression<Func<Post, bool>> BuildQueryable(PostFilterVModel fParams, string? currentUserId)
+        {
+            var hasExpenseFilter =
+                (fParams.IsExpenseOnly.HasValue && fParams.IsExpenseOnly.Value) ||
+                fParams.ExpenseCategoryId.HasValue ||
+                fParams.MinAmount.HasValue ||
+                fParams.MaxAmount.HasValue;
+
             return p =>
-                (fParams.IsActive == null || p.IsActive == fParams.IsActive) &&
+                // Always hide soft-deleted posts regardless of client query parameters
+                p.IsActive == true &&
                 (!fParams.GroupId.HasValue ? p.GroupId == null : p.GroupId == fParams.GroupId.Value) &&
-                (!fParams.IsExpenseOnly.HasValue || (fParams.IsExpenseOnly.Value ? p.IsExpense : true)) &&
+                // Private expense filters only ever match the authenticated owner's own posts
+                (!hasExpenseFilter || (!string.IsNullOrEmpty(currentUserId) && p.UserId == currentUserId && p.IsExpense)) &&
                 (!fParams.ExpenseCategoryId.HasValue || p.ExpenseCategoryId == fParams.ExpenseCategoryId.Value) &&
                 (!fParams.MinAmount.HasValue || p.Amount >= fParams.MinAmount.Value) &&
                 (!fParams.MaxAmount.HasValue || p.Amount <= fParams.MaxAmount.Value) &&
-                (string.IsNullOrEmpty(fParams.SearchString) || (p.Content != null && p.Content.Contains(fParams.SearchString)) || (p.FoodName != null && p.FoodName.Contains(fParams.SearchString))) &&
+                (string.IsNullOrEmpty(fParams.SearchString)
+                    || (p.Content != null && p.Content.Contains(fParams.SearchString))
+                    || (!string.IsNullOrEmpty(currentUserId) && p.UserId == currentUserId && p.FoodName != null && p.FoodName.Contains(fParams.SearchString))) &&
                 (!fParams.FromDate.HasValue || p.CreatedDate >= fParams.FromDate.Value) &&
                 (!fParams.ToDate.HasValue || p.CreatedDate <= fParams.ToDate.Value);
         }

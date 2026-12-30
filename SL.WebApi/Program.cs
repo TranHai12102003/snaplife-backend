@@ -138,6 +138,25 @@ builder.Services.AddAuthentication(opt =>
                 context.Token = accessToken;
             }
             return Task.CompletedTask;
+        },
+        OnTokenValidated = async context =>
+        {
+            if (context.Principal == null)
+            {
+                context.Fail("Invalid token principal.");
+                return;
+            }
+
+            var resolver = context.HttpContext.RequestServices
+                .GetRequiredService<IBinaryPermissionRuntimeResolver>();
+            var securityState = await resolver.ValidateTokenSecurityStateAsync(
+                context.Principal,
+                context.HttpContext.RequestAborted);
+
+            if (!securityState.IsValid)
+            {
+                context.Fail(securityState.Message ?? "Token has been revoked or account is inactive.");
+            }
         }
     };
 });

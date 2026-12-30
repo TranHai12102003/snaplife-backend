@@ -19,6 +19,7 @@ namespace SL.Services.Services
         private readonly IPostRepository _postRepository;
         private readonly IFileRepository _fileRepository;
         private readonly IRelationshipRepository _relationshipRepository;
+        private readonly IPostVisibilityService _postVisibility;
         private readonly IIdentityService _identityService;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ICurrentUserService _currentUser;
@@ -29,6 +30,7 @@ namespace SL.Services.Services
             IPostRepository postRepository,
             IFileRepository fileRepository,
             IRelationshipRepository relationshipRepository,
+            IPostVisibilityService postVisibility,
             IIdentityService identityService,
             IUnitOfWork unitOfWork,
             ICurrentUserService currentUser,
@@ -38,6 +40,7 @@ namespace SL.Services.Services
             _postRepository = postRepository;
             _fileRepository = fileRepository;
             _relationshipRepository = relationshipRepository;
+            _postVisibility = postVisibility;
             _identityService = identityService;
             _unitOfWork = unitOfWork;
             _currentUser = currentUser;
@@ -61,25 +64,33 @@ namespace SL.Services.Services
 
             var pageNumber = Math.Max(1, filter.PageNumber);
             var pageSize = Math.Clamp(filter.PageSize, 1, 50);
+            var search = filter.SearchString?.Trim();
 
-            var conversations = await _chatRepository.GetUserConversationsAsync(currentUserId, pageNumber, pageSize);
-            var totalRecords = await _chatRepository.CountUserConversationsAsync(currentUserId);
             var blockedList = await _relationshipRepository.GetBlockedUserIdsAsync(currentUserId);
+            var conversations = await _chatRepository.GetUserConversationsAsync(
+                currentUserId,
+                pageNumber,
+                pageSize,
+                blockedList,
+                search);
+            var totalRecords = await _chatRepository.CountUserConversationsAsync(
+                currentUserId,
+                blockedList,
+                search);
             var totalUnread = await _chatRepository.GetTotalUnreadCountForUserAsync(currentUserId, blockedList);
 
             if (conversations.Count == 0)
             {
                 return new SuccessResponseResult(new ConversationListResponseVModel
                 {
-                    TotalRecords = 0,
-                    TotalUnreadCount = 0,
+                    TotalRecords = totalRecords,
+                    TotalUnreadCount = totalUnread,
                     Records = new List<ConversationSummaryVModel>()
                 });
             }
 
             var conversationIds = conversations.Select(c => c.Id).ToList();
             var unreadMap = await _chatRepository.GetUnreadCountsForUserAsync(currentUserId, conversationIds);
-            var blockedIds = new HashSet<string>(blockedList);
             var friendIds = new HashSet<string>(await _relationshipRepository.GetFriendIdsAsync(currentUserId));
 
             var otherUserIds = conversations
@@ -92,31 +103,15 @@ namespace SL.Services.Services
             var usersMap = await _identityService.FindByIdsAsync(otherUserIds);
 
             var summaries = new List<ConversationSummaryVModel>(conversations.Count);
-            var search = filter.SearchString?.Trim();
 
             foreach (var conv in conversations)
             {
                 var otherParticipant = conv.Participants.FirstOrDefault(p => p.UserId != currentUserId);
-                if (otherParticipant != null && blockedIds.Contains(otherParticipant.UserId))
-                {
-                    continue;
-                }
 
                 UserSummaryVModel? otherUserVm = null;
                 if (otherParticipant != null && usersMap.TryGetValue(otherParticipant.UserId, out var appUser))
                 {
                     otherUserVm = MapUserSummary(appUser, friendIds.Contains(appUser.Id));
-                }
-
-                if (!string.IsNullOrWhiteSpace(search))
-                {
-                    var matchName = otherUserVm?.FullName?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
-                    var matchUserName = otherUserVm?.UserName?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
-                    var matchPreview = conv.LastMessagePreview?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
-                    if (!matchName && !matchUserName && !matchPreview)
-                    {
-                        continue;
-                    }
                 }
 
                 unreadMap.TryGetValue(conv.Id, out var unreadCount);
@@ -139,7 +134,7 @@ namespace SL.Services.Services
 
             return new SuccessResponseResult(new ConversationListResponseVModel
             {
-                TotalRecords = string.IsNullOrWhiteSpace(search) ? totalRecords : summaries.Count,
+                TotalRecords = totalRecords,
                 TotalUnreadCount = totalUnread,
                 Records = summaries
             });
@@ -231,7 +226,7 @@ namespace SL.Services.Services
                 return new ErrorResponseResult("Bạn không thể gửi tin nhắn trả lời bài Snap của chính mình.", PermissionConstants.ErrorCodes.ValidationError);
             }
 
-            if (!await CanViewPostAsync(post, currentUserId))
+            if (!await _postVisibility.CanViewPostAsync(post, currentUserId))
             {
                 return new ErrorResponseResult("Bạn không có quyền xem hoặc trả lời bài Snap này.", PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
             }
@@ -367,7 +362,25 @@ namespace SL.Services.Services
                 ? await _identityService.FindByIdsAsync(userIds)
                 : new Dictionary<string, AppUser>();
 
-            var mapped = fetched.Select(m => MapMessage(m, currentUserId, usersMap)).ToList();
+            // Evaluate full visibility for every distinct replied Snap (including SpecificFriends & unfriended/blocked states)
+            var visibleRepliedPostIds = new HashSet<long>();
+            var distinctRepliedPosts = fetched
+                .Where(m => m.RepliedPost != null)
+                .Select(m => m.RepliedPost!)
+                .GroupBy(p => p.Id)
+                .Select(g => g.First());
+
+            foreach (var rp in distinctRepliedPosts)
+            {
+                if (await _postVisibility.CanViewPostAsync(rp, currentUserId))
+                {
+                    visibleRepliedPostIds.Add(rp.Id);
+                }
+            }
+
+            var mapped = fetched
+                .Select(m => MapMessage(m, currentUserId, usersMap, visibleRepliedPostIds))
+                .ToList();
 
             return new SuccessResponseResult(new MessageListResponseVModel
             {
@@ -456,9 +469,18 @@ namespace SL.Services.Services
             if (request.RepliedPostId.HasValue)
             {
                 repliedPost = await _postRepository.GetActiveByIdWithDetailsAsync(request.RepliedPostId.Value);
-                if (repliedPost == null || !await CanViewPostAsync(repliedPost, currentUserId))
+                if (repliedPost == null || !await _postVisibility.CanViewPostAsync(repliedPost, currentUserId))
                 {
                     return new ErrorResponseResult("Không thể đính kèm bài Snap này.", PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
+                }
+
+                // Prevent leaking private/SpecificFriends Snaps to recipients who cannot view them
+                foreach (var recipientId in recipientIds)
+                {
+                    if (!await _postVisibility.CanViewPostAsync(repliedPost, recipientId))
+                    {
+                        return new ErrorResponseResult("Người nhận không có quyền xem bài Snap này.", PermissionConstants.ErrorCodes.ForbiddenInsufficientPermission);
+                    }
                 }
             }
 
@@ -686,42 +708,6 @@ namespace SL.Services.Services
             return conversation;
         }
 
-        private async Task<bool> CanViewPostAsync(Post post, string viewerId)
-        {
-            if (post.GroupId != null)
-            {
-                return false;
-            }
-
-            if (post.UserId == viewerId)
-            {
-                return true;
-            }
-
-            if (await _relationshipRepository.IsBlockedAsync(viewerId, post.UserId))
-            {
-                return false;
-            }
-
-            if (post.Privacy == PrivacyLevel.Private)
-            {
-                return false;
-            }
-
-            if (post.Privacy == PrivacyLevel.Friends)
-            {
-                return await _relationshipRepository.IsFriendAsync(viewerId, post.UserId);
-            }
-
-            if (post.Privacy == PrivacyLevel.SpecificFriends)
-            {
-                return await _relationshipRepository.IsFriendAsync(viewerId, post.UserId)
-                    && post.PostRecipients.Any(r => r.UserId == viewerId);
-            }
-
-            return true;
-        }
-
         private static string BuildPreview(MessageType type, string? content)
         {
             var trimmed = content?.Trim();
@@ -752,7 +738,8 @@ namespace SL.Services.Services
         private static ChatMessageVModel MapMessage(
             Message message,
             string viewerUserId,
-            Dictionary<string, AppUser> usersMap)
+            Dictionary<string, AppUser> usersMap,
+            HashSet<long>? visibleRepliedPostIds = null)
         {
             usersMap.TryGetValue(message.SenderId, out var sender);
 
@@ -782,7 +769,9 @@ namespace SL.Services.Services
                 var post = message.RepliedPost;
                 var isUnavailable = post == null
                     || post.IsActive != true
-                    || (post.Privacy == PrivacyLevel.Private && post.UserId != viewerUserId);
+                    || (visibleRepliedPostIds != null
+                        ? !visibleRepliedPostIds.Contains(post.Id)
+                        : (post.Privacy == PrivacyLevel.Private && post.UserId != viewerUserId));
 
                 if (isUnavailable)
                 {

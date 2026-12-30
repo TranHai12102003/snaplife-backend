@@ -14,6 +14,7 @@ namespace SL.Tests.Services
         private readonly Mock<IPostRepository> _postRepoMock = new();
         private readonly Mock<IFileRepository> _fileRepoMock = new();
         private readonly Mock<IRelationshipRepository> _relationshipRepoMock = new();
+        private readonly Mock<IExpenseRepository> _expenseRepoMock = new();
         private readonly Mock<IIdentityService> _identityMock = new();
         private readonly Mock<IUnitOfWork> _uowMock = new();
         private readonly Mock<ICurrentUserService> _currentUserMock = new();
@@ -22,6 +23,8 @@ namespace SL.Tests.Services
             _postRepoMock.Object,
             _fileRepoMock.Object,
             _relationshipRepoMock.Object,
+            _expenseRepoMock.Object,
+            new PostVisibilityService(_relationshipRepoMock.Object, _postRepoMock.Object),
             _identityMock.Object,
             _uowMock.Object,
             _currentUserMock.Object);
@@ -143,7 +146,7 @@ namespace SL.Tests.Services
         public async Task DeletePostAsync_WhenNotOwner_ReturnsUnauthorizedError()
         {
             _currentUserMock.Setup(x => x.UserId).Returns("intruder");
-            _postRepoMock.Setup(x => x.GetActiveByIdAsync(10, false, false))
+            _postRepoMock.Setup(x => x.GetActiveByIdAsync(10, true, false))
                 .ReturnsAsync(new Post { Id = 10, UserId = "owner", IsActive = true });
 
             var sut = CreateSut();
@@ -204,6 +207,35 @@ namespace SL.Tests.Services
             var ownerView = await sut.GetPostByIdAsync(200);
             Assert.NotNull(ownerView);
             Assert.Equal(new[] { allowedFriendId }, ownerView!.RecipientUserIds);
+        }
+
+        [Fact]
+        public async Task CreatePostAsync_RejectsNegativeAmount_AndForeignExpenseCategory()
+        {
+            const string userId = "user-1";
+            _currentUserMock.Setup(x => x.UserId).Returns(userId);
+            _identityMock.Setup(x => x.FindByIdAsync(userId))
+                .ReturnsAsync(new AppUser { Id = userId, IsActive = true });
+
+            var sut = CreateSut();
+
+            var negRes = await sut.CreatePostAsync(new PostCreateRequest
+            {
+                IsExpense = true,
+                Amount = -5000
+            });
+            Assert.False(negRes.IsSuccess);
+
+            _expenseRepoMock.Setup(x => x.GetCategoryByIdAsync(99))
+                .ReturnsAsync(new ExpenseCategory { Id = 99, UserId = "other-user", IsDefault = false, IsActive = true });
+
+            var foreignCatRes = await sut.CreatePostAsync(new PostCreateRequest
+            {
+                IsExpense = true,
+                Amount = 25000,
+                ExpenseCategoryId = 99
+            });
+            Assert.False(foreignCatRes.IsSuccess);
         }
     }
 }
