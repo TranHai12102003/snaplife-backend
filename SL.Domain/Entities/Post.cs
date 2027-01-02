@@ -21,9 +21,6 @@ namespace SL.Domain.Entities
         public long? ExpenseCategoryId { get; set; }
         public bool ShowAmountToFriends { get; set; } = true;
 
-        // Hội nhóm (Squad / Group)
-        public long? GroupId { get; set; }
-
         // Bộ đếm phi chuẩn hóa phục vụ query bảng tin tốc độ cao
         public int LikeCount { get; set; } = 0;
         public int CommentCount { get; set; } = 0;

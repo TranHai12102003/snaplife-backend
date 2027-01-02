@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
@@ -43,6 +44,30 @@ namespace SL.WebApi.Controllers
         }
 
         [HttpGet]
+        [Authorize]
+        public async Task<ActionResult<ResponseResult>> Settings()
+        {
+            var result = await _userService.GetSettingsAsync();
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
+        [HttpPut]
+        [Authorize]
+        public async Task<ActionResult<ResponseResult>> Settings([FromBody] UpdateUserSettingsRequest request)
+        {
+            var result = await _userService.UpdateSettingsAsync(request);
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result);
+            }
+            return Ok(result);
+        }
+
+        [HttpGet]
         public async Task<ActionResult<PaginationModel<UserSummaryVModel>>> Search([FromQuery] UserSearchFilterVModel filter)
         {
             var result = await _userService.SearchUsersAsync(filter);
@@ -50,4 +75,3 @@ namespace SL.WebApi.Controllers
         }
     }
 }
-

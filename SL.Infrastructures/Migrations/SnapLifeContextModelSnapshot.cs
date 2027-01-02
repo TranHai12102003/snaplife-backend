@@ -361,36 +361,6 @@ namespace SL.Infrastructures.Migrations
                         },
                         new
                         {
-                            FunctionId = "SQUADS",
-                            ActionId = 1L
-                        },
-                        new
-                        {
-                            FunctionId = "SQUADS",
-                            ActionId = 2L
-                        },
-                        new
-                        {
-                            FunctionId = "SQUADS",
-                            ActionId = 4L
-                        },
-                        new
-                        {
-                            FunctionId = "SQUADS",
-                            ActionId = 8L
-                        },
-                        new
-                        {
-                            FunctionId = "SQUADS",
-                            ActionId = 64L
-                        },
-                        new
-                        {
-                            FunctionId = "SQUADS",
-                            ActionId = 32L
-                        },
-                        new
-                        {
                             FunctionId = "CHAT",
                             ActionId = 1L
                         },
@@ -645,22 +615,12 @@ namespace SL.Infrastructures.Migrations
                         },
                         new
                         {
-                            Id = "SQUADS",
-                            CssClass = "receipt-text",
-                            IsActive = true,
-                            Name = "Hội nhóm & Chia tiền",
-                            ParentId = "APP",
-                            SortOrder = 25,
-                            Url = "/squads"
-                        },
-                        new
-                        {
                             Id = "CHAT",
                             CssClass = "message-circle",
                             IsActive = true,
                             Name = "Trò chuyện & Tin nhắn",
                             ParentId = "APP",
-                            SortOrder = 26,
+                            SortOrder = 25,
                             Url = "/chat"
                         });
                 });
@@ -780,9 +740,6 @@ namespace SL.Infrastructures.Migrations
                     b.Property<string>("DirectKey")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
-
-                    b.Property<long?>("GroupId")
-                        .HasColumnType("bigint");
 
                     b.Property<bool?>("IsActive")
                         .HasColumnType("bit");
@@ -1206,9 +1163,6 @@ namespace SL.Infrastructures.Migrations
 
                     b.Property<string>("FoodName")
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<long?>("GroupId")
-                        .HasColumnType("bigint");
 
                     b.Property<bool?>("IsActive")
                         .HasColumnType("bit");
@@ -1778,6 +1732,45 @@ namespace SL.Infrastructures.Migrations
                     b.ToTable("UserRelationships");
                 });
 
+            modelBuilder.Entity("SL.Domain.Entities.UserSettings", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool?>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("MonthlyExpenseBudget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("UserSettings");
+                });
+
             modelBuilder.Entity("SL.Infrastructures.Identity.AspNetRoles", b =>
                 {
                     b.Property<string>("Id")
@@ -2269,6 +2262,15 @@ namespace SL.Infrastructures.Migrations
                         .WithMany()
                         .HasForeignKey("TargetUserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SL.Domain.Entities.UserSettings", b =>
+                {
+                    b.HasOne("SL.Infrastructures.Identity.AspNetUsers", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

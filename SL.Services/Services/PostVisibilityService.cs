@@ -25,12 +25,6 @@ namespace SL.Services.Services
                 return false;
             }
 
-            // Personal Snap scope: group posts are isolated until Squad visibility is implemented
-            if (post.GroupId != null)
-            {
-                return !string.IsNullOrEmpty(viewerUserId) && viewerUserId == post.UserId;
-            }
-
             if (!string.IsNullOrEmpty(viewerUserId) && viewerUserId == post.UserId)
             {
                 return true;

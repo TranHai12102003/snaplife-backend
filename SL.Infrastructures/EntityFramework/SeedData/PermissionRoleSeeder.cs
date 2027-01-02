@@ -23,6 +23,9 @@ namespace SL.Infrastructures.EntityFramework.SeedData
         public static async Task SeedAsync(RoleManager<AspNetRoles> roleManager)
         {
             var matrix = PermissionSeedData.GetDefaultRolePermissionMatrix();
+            var validFunctionIds = new HashSet<string>(
+                PermissionSeedData.GetFunctions().Select(f => f.Id),
+                StringComparer.OrdinalIgnoreCase);
 
             foreach (var (roleName, functionMasks) in matrix)
             {
@@ -45,9 +48,21 @@ namespace SL.Infrastructures.EntityFramework.SeedData
                 }
 
                 var existingClaims = await roleManager.GetClaimsAsync(role);
+
+                // Clean up orphaned permission claims from retired functions (e.g., SQUADS)
+                foreach (var claim in existingClaims)
+                {
+                    if (PermissionConstants.TryExtractFunctionId(claim.Type, out var fnId) &&
+                        !validFunctionIds.Contains(fnId))
+                    {
+                        await roleManager.RemoveClaimAsync(role, claim);
+                    }
+                }
+
                 var existingPermTypes = new HashSet<string>(
                     existingClaims
-                        .Where(c => c.Type.StartsWith(PermissionConstants.ClaimPrefix, StringComparison.OrdinalIgnoreCase))
+                        .Where(c => PermissionConstants.TryExtractFunctionId(c.Type, out var fnId) &&
+                                    validFunctionIds.Contains(fnId))
                         .Select(c => c.Type),
                     StringComparer.OrdinalIgnoreCase);
 

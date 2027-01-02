@@ -199,9 +199,6 @@ namespace SL.Domain.Engine
         public bool HasPermission(long grantedMask, ActionType requiredAction) =>
             HasPermission(grantedMask, (long)requiredAction);
 
-        public bool HasGroupPermission(long grantedMask, GroupActionType requiredAction) =>
-            HasPermission(grantedMask, (long)requiredAction);
-
         public bool TryParseMask(string? claimValue, out long mask)
         {
             if (string.IsNullOrEmpty(claimValue))

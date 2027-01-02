@@ -64,6 +64,27 @@ namespace SL.Infrastructures.Identity
             return user != null && await _userManager.CheckPasswordAsync(user, password);
         }
 
+        public async Task<IdentityOperationResult> ChangePasswordAsync(
+            string userId,
+            string currentPassword,
+            string newPassword)
+        {
+            var entity = await _userManager.FindByIdAsync(userId);
+            if (entity == null) return IdentityOperationResult.Failure("User not found.");
+
+            var result = await _userManager.ChangePasswordAsync(entity, currentPassword, newPassword);
+            if (!result.Succeeded)
+            {
+                return IdentityOperationResult.Failure(result.Errors.Select(e => e.Description).ToArray());
+            }
+
+            entity.UpdatedDate = DateTime.UtcNow;
+            entity.UpdatedBy = userId;
+            await _userManager.UpdateAsync(entity);
+
+            return IdentityOperationResult.Success();
+        }
+
         public async Task<IList<string>> GetRolesAsync(string userId)
         {
             var user = await _userManager.FindByIdAsync(userId);

@@ -95,23 +95,6 @@ namespace SL.Tests.Permission
             Assert.False(_engine.HasPermission(granted, required));
         }
 
-        [Fact]
-        public void GroupActionType_DefaultPresets_ShouldEnforceHierarchy()
-        {
-            var memberMask = (long)GroupActionType.MemberDefault;
-            var adminMask = (long)GroupActionType.AdminDefault;
-            var ownerMask = (long)GroupActionType.OwnerDefault;
-
-            Assert.True(_engine.HasGroupPermission(memberMask, GroupActionType.PostSnap));
-            Assert.False(_engine.HasGroupPermission(memberMask, GroupActionType.RemoveMembers));
-
-            Assert.True(_engine.HasGroupPermission(adminMask, GroupActionType.RemoveMembers));
-            Assert.False(_engine.HasGroupPermission(adminMask, GroupActionType.DeleteGroup));
-
-            Assert.True(_engine.HasGroupPermission(ownerMask, GroupActionType.DeleteGroup));
-            Assert.True(_engine.HasGroupPermission(ownerMask, GroupActionType.ManageAdmins));
-        }
-
         [Theory]
         [InlineData("15", true, 15)]
         [InlineData("0", true, 0)]

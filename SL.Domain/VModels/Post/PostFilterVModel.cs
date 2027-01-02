@@ -6,7 +6,6 @@ namespace SL.Domain.VModels.Post
     {
         public string? AuthorId { get; set; }
         public bool? IsExpenseOnly { get; set; }
-        public long? GroupId { get; set; }
         public long? ExpenseCategoryId { get; set; }
         public decimal? MinAmount { get; set; }
         public decimal? MaxAmount { get; set; }

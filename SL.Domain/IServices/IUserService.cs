@@ -7,6 +7,8 @@ namespace SL.Domain.IServices
     {
         Task<UserProfileVModel?> GetProfileAsync(string userIdOrUserName);
         Task<ResponseResult> UpdateProfileAsync(UpdateProfileRequest request);
+        Task<ResponseResult> GetSettingsAsync();
+        Task<ResponseResult> UpdateSettingsAsync(UpdateUserSettingsRequest request);
         Task<PaginationModel<UserSummaryVModel>> SearchUsersAsync(UserSearchFilterVModel filter);
     }
 }

@@ -33,7 +33,6 @@ namespace SL.Domain.Common.Constants
             public const string Expenses = "EXPENSES";
             public const string Friends = "FRIENDS";
             public const string Files = "FILES";
-            public const string Squads = "SQUADS";
             public const string Chat = "CHAT";
         }
 

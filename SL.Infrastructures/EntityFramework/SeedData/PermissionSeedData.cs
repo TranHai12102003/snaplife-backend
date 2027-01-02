@@ -38,8 +38,7 @@ namespace SL.Infrastructures.EntityFramework.SeedData
             new AppFunction { Id = PermissionConstants.Functions.Expenses,            Name = "Chi tiêu thị giác",     Url = "/expenses",        ParentId = PermissionConstants.Functions.App,    SortOrder = 22, CssClass = "wallet",       IsActive = true },
             new AppFunction { Id = PermissionConstants.Functions.Friends,             Name = "Bạn bè & Hồ sơ",        Url = "/friends",         ParentId = PermissionConstants.Functions.App,    SortOrder = 23, CssClass = "user-check",   IsActive = true },
             new AppFunction { Id = PermissionConstants.Functions.Files,               Name = "Tệp & Hình ảnh",        Url = "/files",           ParentId = PermissionConstants.Functions.App,    SortOrder = 24, CssClass = "image",        IsActive = true },
-            new AppFunction { Id = PermissionConstants.Functions.Squads,              Name = "Hội nhóm & Chia tiền",  Url = "/squads",          ParentId = PermissionConstants.Functions.App,    SortOrder = 25, CssClass = "receipt-text", IsActive = true },
-            new AppFunction { Id = PermissionConstants.Functions.Chat,                Name = "Trò chuyện & Tin nhắn", Url = "/chat",            ParentId = PermissionConstants.Functions.App,    SortOrder = 26, CssClass = "message-circle", IsActive = true }
+            new AppFunction { Id = PermissionConstants.Functions.Chat,                Name = "Trò chuyện & Tin nhắn", Url = "/chat",            ParentId = PermissionConstants.Functions.App,    SortOrder = 25, CssClass = "message-circle", IsActive = true }
         ];
 
         public static ActionInFunction[] GetActionInFunctions()
@@ -57,7 +56,6 @@ namespace SL.Infrastructures.EntityFramework.SeedData
                 (PermissionConstants.Functions.Expenses, [ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete, ActionType.ImportExport]),
                 (PermissionConstants.Functions.Friends, [ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete, ActionType.Lock]),
                 (PermissionConstants.Functions.Files, [ActionType.View, ActionType.Create, ActionType.Delete]),
-                (PermissionConstants.Functions.Squads, [ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete, ActionType.Approve, ActionType.AssignRevoke]),
                 (PermissionConstants.Functions.Chat, [ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete])
             };
 
@@ -92,9 +90,8 @@ namespace SL.Infrastructures.EntityFramework.SeedData
                 [PermissionConstants.Functions.Posts]    = Mask(ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete, ActionType.Lock),
                 [PermissionConstants.Functions.Expenses] = Mask(ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete, ActionType.ImportExport),
                 [PermissionConstants.Functions.Friends]  = Mask(ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete, ActionType.Lock),
-                [PermissionConstants.Functions.Files]    = Mask(ActionType.View, ActionType.Create, ActionType.Delete),
-                [PermissionConstants.Functions.Squads]   = Mask(ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete, ActionType.Approve, ActionType.AssignRevoke),
-                [PermissionConstants.Functions.Chat]     = Mask(ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete)
+                [PermissionConstants.Functions.Files]     = Mask(ActionType.View, ActionType.Create, ActionType.Delete),
+                [PermissionConstants.Functions.Chat]      = Mask(ActionType.View, ActionType.Create, ActionType.Edit, ActionType.Delete)
             };
 
             var moderatorPermissions = new Dictionary<string, long>(memberAppPermissions)

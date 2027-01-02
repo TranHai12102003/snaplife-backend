@@ -121,7 +121,6 @@ namespace SL.Services.Services
                 {
                     Id = conv.Id,
                     Type = conv.Type,
-                    GroupId = conv.GroupId,
                     OtherUser = otherUserVm,
                     LastMessageId = conv.LastMessageId,
                     LastMessagePreview = conv.LastMessagePreview,
@@ -180,7 +179,6 @@ namespace SL.Services.Services
             {
                 Id = conversation.Id,
                 Type = conversation.Type,
-                GroupId = conversation.GroupId,
                 OtherUser = UserMappings.EntityToSummary(targetUser, isFriend: true),
                 LastMessageId = conversation.LastMessageId,
                 LastMessagePreview = conversation.LastMessagePreview,

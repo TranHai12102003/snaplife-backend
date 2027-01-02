@@ -71,7 +71,6 @@ namespace SL.Infrastructures.Persistence.Repositories
             var baseQuery = _context.Posts
                 .AsNoTracking()
                 .Where(BuildQueryable(filter, currentUserId))
-                .Where(p => p.GroupId == null)
                 .Where(p => !blockedUserIds.Contains(p.UserId) && feedAuthorIds.Contains(p.UserId))
                 .Where(p =>
                     p.UserId == currentUserId
@@ -105,7 +104,6 @@ namespace SL.Infrastructures.Persistence.Repositories
             var baseQuery = _context.Posts
                 .AsNoTracking()
                 .Where(BuildQueryable(filter, effectiveViewerId))
-                .Where(p => p.GroupId == null)
                 .Where(p => p.UserId == targetUserId);
 
             if (!isSelf)
@@ -146,7 +144,6 @@ namespace SL.Infrastructures.Persistence.Repositories
                 .Where(ph => ph.Hashtag.Tag == normalizedTag && ph.Post.IsActive == true)
                 .Select(ph => ph.Post)
                 .Where(BuildQueryable(filter, currentUserId))
-                .Where(p => p.GroupId == null)
                 .Where(p => !blockedUserIds.Contains(p.UserId))
                 .Where(p => p.Privacy == PrivacyLevel.Public || p.UserId == currentUserId);
 
@@ -288,7 +285,6 @@ namespace SL.Infrastructures.Persistence.Repositories
             return p =>
                 // Always hide soft-deleted posts regardless of client query parameters
                 p.IsActive == true &&
-                (!fParams.GroupId.HasValue ? p.GroupId == null : p.GroupId == fParams.GroupId.Value) &&
                 // Private expense filters only ever match the authenticated owner's own posts
                 (!hasExpenseFilter || (!string.IsNullOrEmpty(currentUserId) && p.UserId == currentUserId && p.IsExpense)) &&
                 (!fParams.ExpenseCategoryId.HasValue || p.ExpenseCategoryId == fParams.ExpenseCategoryId.Value) &&

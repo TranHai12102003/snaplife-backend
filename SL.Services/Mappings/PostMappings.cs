@@ -25,7 +25,6 @@ namespace SL.Services.Mappings
                 FoodName = request.IsExpense ? request.FoodName : null,
                 ExpenseCategoryId = request.IsExpense ? request.ExpenseCategoryId : null,
                 ShowAmountToFriends = false,
-                GroupId = request.GroupId,
                 CreatedDate = DateTime.UtcNow,
                 CreatedBy = userId,
                 IsActive = true
@@ -117,7 +116,6 @@ namespace SL.Services.Mappings
                 ExpenseCategoryId = isSelf && post.IsExpense ? post.ExpenseCategoryId : null,
                 ExpenseCategoryName = isSelf && post.IsExpense ? post.ExpenseCategory?.Name : null,
                 ShowAmountToFriends = false,
-                GroupId = post.GroupId,
                 LikeCount = isSelf ? post.LikeCount : 0,
                 CommentCount = post.CommentCount,
                 ShareCount = post.ShareCount,

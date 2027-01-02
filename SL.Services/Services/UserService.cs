@@ -1,5 +1,6 @@
 using SL.Domain.Common.Constants;
 using SL.Domain.Common.Models;
+using SL.Domain.Entities;
 using SL.Domain.Enums;
 using SL.Domain.Interfaces.Repositories;
 using SL.Domain.Interfaces.Services;
@@ -14,17 +15,23 @@ namespace SL.Services.Services
         private readonly IIdentityService _identityService;
         private readonly IUserQueryRepository _userQueryRepository;
         private readonly IRelationshipRepository _relationshipRepository;
+        private readonly IUserSettingsRepository _userSettingsRepository;
+        private readonly IUnitOfWork _unitOfWork;
         private readonly ICurrentUserService _currentUser;
 
         public UserService(
             IIdentityService identityService,
             IUserQueryRepository userQueryRepository,
             IRelationshipRepository relationshipRepository,
+            IUserSettingsRepository userSettingsRepository,
+            IUnitOfWork unitOfWork,
             ICurrentUserService currentUser)
         {
             _identityService = identityService;
             _userQueryRepository = userQueryRepository;
             _relationshipRepository = relationshipRepository;
+            _userSettingsRepository = userSettingsRepository;
+            _unitOfWork = unitOfWork;
             _currentUser = currentUser;
         }
 
@@ -141,6 +148,126 @@ namespace SL.Services.Services
             return new SuccessResponseResult(await GetProfileAsync(user.Id), "Profile updated successfully.");
         }
 
+        public async Task<ResponseResult> GetSettingsAsync()
+        {
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new ErrorResponseResult(
+                    Strings.Messages.UserNotAuthenticated,
+                    PermissionConstants.ErrorCodes.Unauthenticated);
+            }
+
+            var user = await _identityService.FindByIdAsync(currentUserId);
+            if (user == null || user.IsActive != true)
+            {
+                return new ErrorResponseResult(
+                    Strings.Messages.NotFound,
+                    PermissionConstants.ErrorCodes.NotFound);
+            }
+
+            var settings = await _userSettingsRepository.GetByUserIdAsync(currentUserId);
+
+            return new SuccessResponseResult(new UserSettingsVModel
+            {
+                IsPrivate = user.IsPrivate,
+                MonthlyExpenseBudget = settings?.MonthlyExpenseBudget
+            });
+        }
+
+        public async Task<ResponseResult> UpdateSettingsAsync(UpdateUserSettingsRequest request)
+        {
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new ErrorResponseResult(
+                    Strings.Messages.UserNotAuthenticated,
+                    PermissionConstants.ErrorCodes.Unauthenticated);
+            }
+
+            if (request == null)
+            {
+                return new ErrorResponseResult(
+                    "Dữ liệu cài đặt không hợp lệ.",
+                    PermissionConstants.ErrorCodes.ValidationError);
+            }
+
+            if (!request.ClearMonthlyExpenseBudget &&
+                request.MonthlyExpenseBudget.HasValue &&
+                request.MonthlyExpenseBudget.Value <= 0)
+            {
+                return new ErrorResponseResult(
+                    "Hạn mức ngân sách tháng phải lớn hơn 0.",
+                    PermissionConstants.ErrorCodes.ValidationError);
+            }
+
+            var user = await _identityService.FindByIdAsync(currentUserId);
+            if (user == null || user.IsActive != true)
+            {
+                return new ErrorResponseResult(
+                    Strings.Messages.NotFound,
+                    PermissionConstants.ErrorCodes.NotFound);
+            }
+
+            if (request.IsPrivate.HasValue && user.IsPrivate != request.IsPrivate.Value)
+            {
+                user.IsPrivate = request.IsPrivate.Value;
+                user.UpdatedDate = DateTime.UtcNow;
+                user.UpdatedBy = currentUserId;
+
+                var updateUserResult = await _identityService.UpdateProfileAsync(user);
+                if (!updateUserResult.Succeeded)
+                {
+                    return new ErrorResponseResult("Không thể cập nhật cài đặt quyền riêng tư.");
+                }
+            }
+
+            var settings = await _userSettingsRepository.GetByUserIdAsync(currentUserId);
+
+            if (request.ClearMonthlyExpenseBudget)
+            {
+                if (settings != null && settings.MonthlyExpenseBudget != null)
+                {
+                    settings.MonthlyExpenseBudget = null;
+                    settings.UpdatedDate = DateTime.UtcNow;
+                    settings.UpdatedBy = currentUserId;
+                    await _unitOfWork.SaveChangesAsync();
+                }
+            }
+            else if (request.MonthlyExpenseBudget.HasValue)
+            {
+                var normalizedBudget = Math.Round(request.MonthlyExpenseBudget.Value, 2);
+                if (settings == null)
+                {
+                    settings = new UserSettings
+                    {
+                        UserId = currentUserId,
+                        MonthlyExpenseBudget = normalizedBudget,
+                        CreatedDate = DateTime.UtcNow,
+                        CreatedBy = currentUserId,
+                        IsActive = true
+                    };
+                    await _userSettingsRepository.AddAsync(settings);
+                    await _unitOfWork.SaveChangesAsync();
+                }
+                else if (settings.MonthlyExpenseBudget != normalizedBudget)
+                {
+                    settings.MonthlyExpenseBudget = normalizedBudget;
+                    settings.UpdatedDate = DateTime.UtcNow;
+                    settings.UpdatedBy = currentUserId;
+                    await _unitOfWork.SaveChangesAsync();
+                }
+            }
+
+            return new SuccessResponseResult(
+                new UserSettingsVModel
+                {
+                    IsPrivate = user.IsPrivate,
+                    MonthlyExpenseBudget = settings?.MonthlyExpenseBudget
+                },
+                "Cập nhật cài đặt thành công.");
+        }
+
         public async Task<PaginationModel<UserSummaryVModel>> SearchUsersAsync(UserSearchFilterVModel filter)
         {
             var currentUserId = _currentUser.UserId;
@@ -163,7 +290,7 @@ namespace SL.Services.Services
                 sentRequestIds = await _relationshipRepository.GetSentFriendRequestIdsAsync(currentUserId);
             }
 
-            var (total, users) = await _userQueryRepository.SearchUsersAsync(filter, excludeIds);
+            var (total, users) = await _userQueryRepository.SearchUsersAsync(filter, excludeIds, friendIds);
 
             var summaries = users
                 .Select(u => UserMappings.EntityToSummary(

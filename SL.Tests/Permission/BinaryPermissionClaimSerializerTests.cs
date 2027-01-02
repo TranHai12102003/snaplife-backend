@@ -37,7 +37,7 @@ namespace SL.Tests.Permission
                 {
                     ["POSTS"] = 511,
                     ["EXPENSES"] = 511,
-                    ["SQUADS"] = 511,
+                    ["CHAT"] = 15,
                     ["USERS"] = 511
                 }
             };
