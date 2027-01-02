@@ -65,7 +65,6 @@ namespace SL.Domain.VModels.Chat
     {
         public long Id { get; set; }
         public ConversationType Type { get; set; }
-        public long? GroupId { get; set; }
         public UserSummaryVModel? OtherUser { get; set; }
         public long? LastMessageId { get; set; }
         public string? LastMessagePreview { get; set; }

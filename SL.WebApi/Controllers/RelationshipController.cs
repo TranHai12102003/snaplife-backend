@@ -123,6 +123,14 @@ namespace SL.WebApi.Controllers
             var result = await _relationshipService.GetPendingFriendRequestsAsync();
             return Ok(result);
         }
+
+        [HttpGet("BlockedUsers")]
+        [BinaryAuthorize(PermissionConstants.Functions.Friends, ActionType.View)]
+        public async Task<ActionResult<PaginationModel<UserSummaryVModel>>> BlockedUsers([FromQuery] RelationshipFilterVModel filter)
+        {
+            var result = await _relationshipService.GetBlockedUsersAsync(filter);
+            return Ok(result);
+        }
     }
 }
 

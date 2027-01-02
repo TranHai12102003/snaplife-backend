@@ -33,9 +33,6 @@ namespace SL.Domain.VModels.Post
         public string? ExpenseCategoryName { get; set; }
         public bool ShowAmountToFriends { get; set; }
 
-        // Hội nhóm (nếu có)
-        public long? GroupId { get; set; }
-
         // Tương tác & Thống kê
         public int LikeCount { get; set; }
         public int CommentCount { get; set; }

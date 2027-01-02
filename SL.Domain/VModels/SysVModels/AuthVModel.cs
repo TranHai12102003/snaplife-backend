@@ -45,6 +45,26 @@ namespace SL.Domain.VModels.SysVModels
         public bool AllDevices { get; set; } = false;
     }
 
+    public class ChangePasswordRequest
+    {
+        [Required(ErrorMessage = "Mật khẩu hiện tại là bắt buộc.")]
+        public required string CurrentPassword { get; set; }
+
+        [Required(ErrorMessage = "Mật khẩu mới là bắt buộc.")]
+        [MinLength(6, ErrorMessage = "Mật khẩu mới phải có ít nhất 6 ký tự.")]
+        public required string NewPassword { get; set; }
+
+        [Required(ErrorMessage = "Xác nhận mật khẩu mới là bắt buộc.")]
+        [Compare(nameof(NewPassword), ErrorMessage = "Mật khẩu xác nhận không khớp.")]
+        public required string ConfirmNewPassword { get; set; }
+    }
+
+    public class DeactivateAccountRequest
+    {
+        [Required(ErrorMessage = "Vui lòng nhập mật khẩu để xác nhận.")]
+        public required string Password { get; set; }
+    }
+
     public class LoginResponse
     {
         public string? Token { get; set; }

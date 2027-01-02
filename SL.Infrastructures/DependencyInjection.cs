@@ -88,6 +88,7 @@ namespace SL.Infrastructures
             services.AddScoped<IFunctionRepository, FunctionRepository>();
             services.AddScoped<IActionRepository, ActionRepository>();
             services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+            services.AddScoped<IUserSettingsRepository, UserSettingsRepository>();
             services.AddScoped<IChatRepository, ChatRepository>();
 
             return services;

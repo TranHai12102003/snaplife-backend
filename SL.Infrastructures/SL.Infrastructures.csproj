@@ -22,4 +22,8 @@
     <ProjectReference Include="..\SL.Domain\SL.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SL.Tests" />
+  </ItemGroup>
+
 </Project>

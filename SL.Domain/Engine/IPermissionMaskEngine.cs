@@ -17,7 +17,6 @@ namespace SL.Domain.Engine
         long ApplyFutureDeny(long effectiveAllowMask, long denyMask);
         bool HasPermission(long grantedMask, long requiredMask);
         bool HasPermission(long grantedMask, ActionType requiredAction);
-        bool HasGroupPermission(long grantedMask, GroupActionType requiredAction);
         bool TryParseMask(string? claimValue, out long mask);
         long AddPermission(long currentMask, long actionBit);
         long RemovePermission(long currentMask, long actionBit);

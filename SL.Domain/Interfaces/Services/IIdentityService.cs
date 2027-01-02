@@ -23,6 +23,7 @@ namespace SL.Domain.Interfaces.Services
         Task<AppUser?> FindByUserNameAsync(string userName);
         Task<Dictionary<string, AppUser>> FindByIdsAsync(IEnumerable<string> userIds);
         Task<bool> CheckPasswordAsync(string userId, string password);
+        Task<IdentityOperationResult> ChangePasswordAsync(string userId, string currentPassword, string newPassword);
         Task<IList<string>> GetRolesAsync(string userId);
         Task<(IdentityOperationResult Result, AppUser? User)> CreateUserAsync(AppUser newUser, string password);
         Task EnsureRoleAndAssignAsync(string userId, string roleName, string? roleDescription = null);

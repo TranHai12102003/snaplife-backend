@@ -7,6 +7,7 @@ namespace SL.Domain.Interfaces.Repositories
     {
         Task<(long TotalRecords, List<AppUser> Users)> SearchUsersAsync(
             UserSearchFilterVModel filter,
-            IReadOnlyCollection<string>? excludeUserIds = null);
+            IReadOnlyCollection<string>? excludeUserIds = null,
+            IReadOnlyCollection<string>? friendUserIds = null);
     }
 }

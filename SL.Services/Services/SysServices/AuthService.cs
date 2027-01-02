@@ -246,6 +246,185 @@ namespace SL.Services.Services.SysServices
             return new SuccessResponseResult("Logged out successfully.");
         }
 
+        public async Task<LoginResponse> ChangePasswordAsync(ChangePasswordRequest request)
+        {
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = Strings.Messages.UserNotAuthenticated,
+                    ErrorCode = PermissionConstants.ErrorCodes.Unauthenticated
+                };
+            }
+
+            if (request == null ||
+                string.IsNullOrWhiteSpace(request.CurrentPassword) ||
+                string.IsNullOrWhiteSpace(request.NewPassword))
+            {
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = "Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.",
+                    ErrorCode = PermissionConstants.ErrorCodes.ValidationError
+                };
+            }
+
+            if (!string.Equals(request.NewPassword, request.ConfirmNewPassword, StringComparison.Ordinal))
+            {
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = "Mật khẩu xác nhận không khớp.",
+                    ErrorCode = PermissionConstants.ErrorCodes.ValidationError
+                };
+            }
+
+            if (request.NewPassword.Length < 6)
+            {
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = "Mật khẩu mới phải có ít nhất 6 ký tự.",
+                    ErrorCode = PermissionConstants.ErrorCodes.ValidationError
+                };
+            }
+
+            if (string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
+            {
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = "Mật khẩu mới phải khác mật khẩu hiện tại.",
+                    ErrorCode = PermissionConstants.ErrorCodes.ValidationError
+                };
+            }
+
+            var user = await _identityService.FindByIdAsync(currentUserId);
+            if (user == null)
+            {
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = Strings.Messages.NotFound,
+                    ErrorCode = PermissionConstants.ErrorCodes.NotFound
+                };
+            }
+
+            if (user.IsActive != true)
+            {
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = Strings.Messages.InActiveAccount,
+                    ErrorCode = PermissionConstants.ErrorCodes.UserInactive
+                };
+            }
+
+            var changeResult = await _identityService.ChangePasswordAsync(
+                currentUserId,
+                request.CurrentPassword,
+                request.NewPassword);
+            if (!changeResult.Succeeded)
+            {
+                var errorMsg = changeResult.Errors.Count > 0
+                    ? string.Join(", ", changeResult.Errors)
+                    : "Mật khẩu hiện tại không chính xác.";
+                return new LoginResponse
+                {
+                    IsSuccess = false,
+                    Message = errorMsg,
+                    ErrorCode = PermissionConstants.ErrorCodes.ValidationError
+                };
+            }
+
+            // Revoke current JWT jti, all active refresh tokens on other devices, and rotate SecurityStamp
+            var currentJti = _currentUser.Jti;
+            if (!string.IsNullOrWhiteSpace(currentJti))
+            {
+                var remaining = _currentUser.TokenExpiresAtUtc.HasValue
+                    ? _currentUser.TokenExpiresAtUtc.Value - DateTime.UtcNow
+                    : (TimeSpan?)null;
+                await _cacheService.RevokeTokenAsync(currentJti, remaining);
+            }
+
+            await _refreshTokenRepository.RevokeAllActiveByUserAsync(currentUserId);
+            await _identityService.UpdateSecurityStampAsync(currentUserId);
+            await _cacheService.InvalidateUserAsync(currentUserId);
+
+            // Issue a fresh token pair for the current device so the active user stays signed in seamlessly
+            return await IssueTokenPairForUserAsync(user, "Đổi mật khẩu thành công.");
+        }
+
+        public async Task<ResponseResult> DeactivateAccountAsync(DeactivateAccountRequest request)
+        {
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new ErrorResponseResult(
+                    Strings.Messages.UserNotAuthenticated,
+                    PermissionConstants.ErrorCodes.Unauthenticated);
+            }
+
+            if (request == null || string.IsNullOrWhiteSpace(request.Password))
+            {
+                return new ErrorResponseResult(
+                    "Vui lòng nhập mật khẩu để xác nhận vô hiệu hóa tài khoản.",
+                    PermissionConstants.ErrorCodes.ValidationError);
+            }
+
+            var user = await _identityService.FindByIdAsync(currentUserId);
+            if (user == null)
+            {
+                return new ErrorResponseResult(
+                    Strings.Messages.NotFound,
+                    PermissionConstants.ErrorCodes.NotFound);
+            }
+
+            if (user.IsActive != true)
+            {
+                return new ErrorResponseResult(
+                    Strings.Messages.InActiveAccount,
+                    PermissionConstants.ErrorCodes.UserInactive);
+            }
+
+            var isPasswordValid = await _identityService.CheckPasswordAsync(currentUserId, request.Password);
+            if (!isPasswordValid)
+            {
+                return new ErrorResponseResult(
+                    "Mật khẩu xác nhận không chính xác.",
+                    PermissionConstants.ErrorCodes.Unauthenticated);
+            }
+
+            var deactivateResult = await _identityService.SetUserActiveAsync(
+                currentUserId,
+                isActive: false,
+                updatedBy: currentUserId);
+            if (!deactivateResult.Succeeded)
+            {
+                var err = deactivateResult.Errors.Count > 0
+                    ? string.Join(", ", deactivateResult.Errors)
+                    : "Không thể vô hiệu hóa tài khoản.";
+                return new ErrorResponseResult(err);
+            }
+
+            var currentJti = _currentUser.Jti;
+            if (!string.IsNullOrWhiteSpace(currentJti))
+            {
+                var remaining = _currentUser.TokenExpiresAtUtc.HasValue
+                    ? _currentUser.TokenExpiresAtUtc.Value - DateTime.UtcNow
+                    : (TimeSpan?)null;
+                await _cacheService.RevokeTokenAsync(currentJti, remaining);
+            }
+
+            await _refreshTokenRepository.RevokeAllActiveByUserAsync(currentUserId);
+            await _unitOfWork.SaveChangesAsync();
+            await _cacheService.InvalidateUserAsync(currentUserId);
+
+            return new SuccessResponseResult("Tài khoản của bạn đã được vô hiệu hóa.");
+        }
+
         public async Task<ResponseResult> Me()
         {
             var currentUserId = _currentUser.UserId;

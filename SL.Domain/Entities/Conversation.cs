@@ -13,11 +13,6 @@ namespace SL.Domain.Entities
         /// </summary>
         public string? DirectKey { get; set; }
 
-        /// <summary>
-        /// Reserved for Group Chat integration when Module 6 (Squad) is implemented.
-        /// </summary>
-        public long? GroupId { get; set; }
-
         public long? LastMessageId { get; set; }
         public string? LastMessagePreview { get; set; }
         public DateTime? LastMessageAt { get; set; }

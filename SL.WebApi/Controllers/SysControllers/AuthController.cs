@@ -83,6 +83,42 @@ namespace SL.WebApi.Controllers.SysControllers
             return Ok(result);
         }
 
+        [HttpPost]
+        [Authorize]
+        public async Task<ActionResult<LoginResponse>> ChangePassword([FromBody] ChangePasswordRequest request)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(ModelState);
+            }
+
+            var result = await _authService.ChangePasswordAsync(request);
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result);
+            }
+
+            return Ok(result);
+        }
+
+        [HttpPost]
+        [Authorize]
+        public async Task<ActionResult<ResponseResult>> DeactivateAccount([FromBody] DeactivateAccountRequest request)
+        {
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(ModelState);
+            }
+
+            var result = await _authService.DeactivateAccountAsync(request);
+            if (!result.IsSuccess)
+            {
+                return BadRequest(result);
+            }
+
+            return Ok(result);
+        }
+
         [HttpGet]
         [Authorize]
         public async Task<ActionResult<ResponseResult>> Me()

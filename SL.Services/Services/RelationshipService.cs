@@ -336,6 +336,26 @@ namespace SL.Services.Services
             };
         }
 
+        public async Task<PaginationModel<UserSummaryVModel>> GetBlockedUsersAsync(RelationshipFilterVModel filter)
+        {
+            var currentUserId = _currentUser.UserId;
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return new PaginationModel<UserSummaryVModel>
+                {
+                    TotalRecords = 0,
+                    Records = new List<UserSummaryVModel>()
+                };
+            }
+
+            var (total, users) = await _relationshipRepository.GetBlockedUsersAsync(currentUserId, filter);
+            return new PaginationModel<UserSummaryVModel>
+            {
+                TotalRecords = total,
+                Records = users.Select(u => UserMappings.EntityToSummary(u)).ToList()
+            };
+        }
+
         public async Task<List<FriendRequestItemVModel>> GetPendingFriendRequestsAsync()
         {
             var currentUserId = _currentUser.UserId;

@@ -203,6 +203,20 @@ namespace SL.Infrastructures.Persistence.Repositories
             return PaginateUsersAsync(query, filter);
         }
 
+        public Task<(long TotalRecords, List<AppUser> Users)> GetBlockedUsersAsync(string userId, RelationshipFilterVModel filter)
+        {
+            var query =
+                from r in _context.UserRelationships.AsNoTracking()
+                join u in _context.Users.AsNoTracking() on r.TargetUserId equals u.Id
+                where r.SourceUserId == userId
+                   && r.Type == RelationshipType.Block
+                   && r.IsActive == true
+                   && u.IsActive == true
+                select u;
+
+            return PaginateUsersAsync(query, filter);
+        }
+
         public async Task<List<PendingFriendRequestRecord>> GetPendingFriendRequestsAsync(string targetUserId)
         {
             var rows = await (

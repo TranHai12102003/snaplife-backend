@@ -22,6 +22,7 @@ namespace SL.Infrastructures.EntityFramework
         // Auth & Devices
         public virtual DbSet<UserRefreshToken> UserRefreshTokens { get; set; } = null!;
         public virtual DbSet<UserDevice> UserDevices { get; set; } = null!;
+        public virtual DbSet<UserSettings> UserSettings { get; set; } = null!;
 
         // Social Core
         public virtual DbSet<Post> Posts { get; set; } = null!;
@@ -247,6 +248,22 @@ namespace SL.Infrastructures.EntityFramework
                 .HasForeignKey(rt => rt.UserId)
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Cascade);
+
+            // UserSettings (1-1 per User)
+            modelBuilder.Entity<UserSettings>()
+                .HasIndex(us => us.UserId)
+                .IsUnique();
+
+            modelBuilder.Entity<UserSettings>()
+                .HasOne<AspNetUsers>()
+                .WithMany()
+                .HasForeignKey(us => us.UserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<UserSettings>()
+                .Property(us => us.MonthlyExpenseBudget)
+                .HasPrecision(18, 2);
 
             // Post to ExpenseCategory
             modelBuilder.Entity<Post>()

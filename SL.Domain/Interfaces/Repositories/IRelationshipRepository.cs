@@ -28,6 +28,7 @@ namespace SL.Domain.Interfaces.Repositories
         Task<(long TotalRecords, List<AppUser> Users)> GetFollowersAsync(string userId, RelationshipFilterVModel filter);
         Task<(long TotalRecords, List<AppUser> Users)> GetFollowingAsync(string userId, RelationshipFilterVModel filter);
         Task<(long TotalRecords, List<AppUser> Users)> GetFriendsAsync(string userId, RelationshipFilterVModel filter);
+        Task<(long TotalRecords, List<AppUser> Users)> GetBlockedUsersAsync(string userId, RelationshipFilterVModel filter);
         Task<List<PendingFriendRequestRecord>> GetPendingFriendRequestsAsync(string targetUserId);
         Task AddAsync(UserRelationship relationship);
         void Remove(UserRelationship relationship);

@@ -14,6 +14,7 @@ namespace SL.Domain.IServices
         Task<PaginationModel<UserSummaryVModel>> GetFollowersAsync(string userId, RelationshipFilterVModel filter);
         Task<PaginationModel<UserSummaryVModel>> GetFollowingAsync(string userId, RelationshipFilterVModel filter);
         Task<PaginationModel<UserSummaryVModel>> GetFriendsAsync(string userId, RelationshipFilterVModel filter);
+        Task<PaginationModel<UserSummaryVModel>> GetBlockedUsersAsync(RelationshipFilterVModel filter);
         Task<List<FriendRequestItemVModel>> GetPendingFriendRequestsAsync();
     }
 }
